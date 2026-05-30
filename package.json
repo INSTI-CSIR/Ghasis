@@ -1,0 +1,22 @@
+{
+  "name": "ghasis",
+  "packageManager": "yarn@4.3.1",
+  "description": "Data components for the Ghana Soil Information System (GhaSIS)",
+  "version": "1.0.0",
+  "repository": {
+    "type": "git",
+    "url": "ssh://git@git.wur.nl/isric/westafricasoilhealth/ghasis.git"
+  },
+  "license": "UNLICENSED",
+  "author": "Luis Calisto <luis.calisto@isric.org>",
+  "scripts": {
+    "gm": "yarn run graphile-migrate"
+  },
+  "dependencies": {
+    "graphile-migrate": "^1.4.1"
+  },
+  "resolutions": {
+    "tar": "^7.5.7",
+    "brace-expansion": "^2.0.2"
+  }
+}

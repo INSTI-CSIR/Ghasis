@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Entry point for running the ISO 28258 ETL UI via uv run etl-ui."""
+
+import os
+import sys
+
+
+def main():
+    """Launch the Streamlit app."""
+    import subprocess
+
+    # Create a minimal config to skip onboarding prompts
+    config_dir = os.path.expanduser("~/.streamlit")
+    config_file = os.path.join(config_dir, "credentials.toml")
+
+    if not os.path.exists(config_file):
+        os.makedirs(config_dir, exist_ok=True)
+        with open(config_file, "w") as f:
+            f.write('[general]\nemail = ""\n')
+
+    app_path = os.path.join(os.path.dirname(__file__), "app.py")
+    sys.exit(subprocess.call([
+        "streamlit", "run", app_path,
+        "--browser.gatherUsageStats", "false",
+        "--client.toolbarMode", "minimal"
+    ]))
+
+
+if __name__ == "__main__":
+    main()

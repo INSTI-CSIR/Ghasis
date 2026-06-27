@@ -1,0 +1,18 @@
+[project]
+name = "ghasis-api"
+version = "1.0.0"
+description = "REST API for the Ghana Soil Information System (GhaSIS)"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "asyncpg>=0.30.0",
+    "pydantic>=2.0.0",
+    "geojson-pydantic>=1.0.0",
+]
+
+[project.scripts]
+ghasis-api = "app.run:main"
+
+[tool.uv]
+dev-dependencies = []

@@ -168,3 +168,4 @@ volumes
 *.pyc
 # Ignore all data files
 data/
+.tokensave

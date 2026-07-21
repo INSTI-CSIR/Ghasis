@@ -17,6 +17,14 @@ page = st.sidebar.radio(
     index=0,
 )
 
+st.sidebar.divider()
+PAGE_SIZE = st.sidebar.select_slider(
+    "Records per page",
+    options=[25, 50, 100, 250, 500, 1000],
+    value=100,
+    key="page_size",
+)
+
 
 def api_get(path: str, params: dict | None = None):
     try:
@@ -51,7 +59,7 @@ if page == "Overview":
 
     st.subheader("Site Map")
 
-    sites_data = api_get("/sites", {"page_size": 1000})
+    sites_data = api_get("/sites", {"page_size": PAGE_SIZE})
     if sites_data and sites_data["items"]:
         df = pd.DataFrame(sites_data["items"])
         df = df.dropna(subset=["latitude", "longitude"])
@@ -94,7 +102,7 @@ elif page == "Explorer":
     with tab1:
         st.subheader("Projects")
         search = st.text_input("Search projects", key="proj_search")
-        params = {"page_size": 200}
+        params = {"page_size": PAGE_SIZE}
         if search:
             params["search"] = search
         data = api_get("/projects", params)
@@ -120,7 +128,7 @@ elif page == "Explorer":
         st.subheader("Sites")
         search = st.text_input("Search site codes", key="site_search")
         project_id = st.number_input("Filter by project ID", min_value=1, step=1, key="site_proj_filter")
-        params = {"page_size": 100}
+        params = {"page_size": PAGE_SIZE}
         if search:
             params["search"] = search
         if project_id:
@@ -145,7 +153,7 @@ elif page == "Explorer":
         st.subheader("Plots")
         search = st.text_input("Search plot codes", key="plot_search")
         site_id = st.number_input("Filter by site ID", min_value=1, step=1, key="plot_site_filter")
-        params = {"page_size": 100}
+        params = {"page_size": PAGE_SIZE}
         if search:
             params["search"] = search
         if site_id:
@@ -176,7 +184,7 @@ elif page == "Explorer":
         st.subheader("Specimens")
         search = st.text_input("Search specimen codes", key="spec_search")
         plot_id = st.number_input("Filter by plot ID", min_value=1, step=1, key="spec_plot_filter")
-        params = {"page_size": 100}
+        params = {"page_size": PAGE_SIZE}
         if search:
             params["search"] = search
         if plot_id:
@@ -223,7 +231,7 @@ elif page == "Explorer":
 elif page == "Soil Analysis":
     st.title("Soil Property Analysis")
 
-    props_data = api_get("/properties/phys-chem", {"page_size": 200})
+    props_data = api_get("/properties/phys-chem", {"page_size": PAGE_SIZE})
     properties = props_data["items"] if props_data else []
     prop_map = {p["label"]: p["property_phys_chem_id"] for p in properties}
 
@@ -239,7 +247,7 @@ elif page == "Soil Analysis":
             "property_id": prop_id,
             "depth_min": depth_range[0],
             "depth_max": depth_range[1],
-            "page_size": 1000,
+            "page_size": PAGE_SIZE,
         })
 
         if data and data["items"]:
@@ -294,7 +302,7 @@ elif page == "Soil Analysis":
 elif page == "Advanced Analysis":
     st.title("Advanced Analysis")
 
-    props_data = api_get("/properties/phys-chem", {"page_size": 200})
+    props_data = api_get("/properties/phys-chem", {"page_size": PAGE_SIZE})
     properties = props_data["items"] if props_data else []
     prop_map = {p["label"]: p["property_phys_chem_id"] for p in properties}
 
@@ -381,7 +389,7 @@ elif page == "Advanced Analysis":
                     "property_id": prop_map[prop_name],
                     "depth_min": depth_range[0],
                     "depth_max": depth_range[1],
-                    "page_size": 1000,
+                    "page_size": PAGE_SIZE,
                 })
                 if result and result["items"]:
                     df = pd.DataFrame(result["items"])
@@ -524,12 +532,12 @@ elif page == "Advanced Analysis":
             depth_range = st.slider("Depth range (cm)", 0, 200, (0, 50), key="heat_depth")
 
         if heat_prop:
-            sites_data = api_get("/sites", {"page_size": 1000})
+            sites_data = api_get("/sites", {"page_size": PAGE_SIZE})
             results_data = api_get("/results/phys-chem", {
                 "property_id": prop_map[heat_prop],
                 "depth_min": depth_range[0],
                 "depth_max": depth_range[1],
-                "page_size": 1000,
+                "page_size": PAGE_SIZE,
             })
 
             if sites_data and sites_data["items"] and results_data and results_data["items"]:
@@ -720,7 +728,7 @@ elif page == "Export":
     st.subheader("Results CSV")
     st.write("Download phys-chem results with full context.")
 
-    props_data = api_get("/properties/phys-chem", {"page_size": 200})
+    props_data = api_get("/properties/phys-chem", {"page_size": PAGE_SIZE})
     properties = props_data["items"] if props_data else []
     prop_map = {p["label"]: p["property_phys_chem_id"] for p in properties}
 

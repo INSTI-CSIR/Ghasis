@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Query
 from app.models import Paginated
-from app.database import fetch
+from app.database import fetch, fetchrow
 
 router = APIRouter(prefix="/analysis", tags=["Analysis"])
 
@@ -183,78 +183,94 @@ async def property_correlation(
 
 @router.get("/descriptive")
 async def descriptive_results(
-    level: str = Query("plot", description="Level: plot, specimen, or element"),
-    property_id: int | None = None,
+    level: str = Query("plot", description="Level: plot or specimen"),
     site_id: int | None = None,
     project_id: int | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=1, le=1000),
 ):
-    level_table_map = {
-        "plot": ("core.result_desc_plot", "core.observation_desc_plot",
-                 "core.property_desc_plot", "core.thesaurus_desc_plot",
-                 "r.property_desc_plot_id", "r.thesaurus_desc_desc_plot_id",
-                 "o.property_desc_plot_id", "o.thesaurus_desc_desc_plot_id",
-                 "r.plot_id", "pl.plot_id", "plot_id",
-                 "prop.property_desc_plot_id", "prop.label", "prop.uri",
-                 "t.thesaurus_desc_desc_plot_id", "t.label", "t.definition", "t.uri"),
-        "specimen": ("core.result_desc_specimen", "core.observation_desc_specimen",
-                     "core.property_desc_specimen", "core.thesaurus_desc_specimen",
-                     "r.property_desc_specimen_id", "r.thesaurus_desc_specimen_id",
-                     "o.property_desc_specimen_id", "o.thesaurus_desc_specimen_id",
-                     "r.specimen_id", "sp.specimen_id", "specimen_id",
-                     "prop.property_desc_specimen_id", "prop.label", "prop.uri",
-                     "t.thesaurus_desc_specimen_id", "t.label", "t.definition", "t.uri"),
-    }
-
-    if level not in level_table_map:
-        level = "plot"
-
-    t = level_table_map[level]
     filters: list[str] = []
     params: list = []
     idx = 1
 
     if site_id is not None:
-        filters.append(
-            f"{t[9]} IN (SELECT p.plot_id FROM core.plot p WHERE p.site_id = ${idx})"
-        )
+        filters.append(f"pl.site_id = ${idx}")
         params.append(site_id)
         idx += 1
 
     if project_id is not None:
         filters.append(
-            f"{t[9]} IN (SELECT p.plot_id FROM core.plot p WHERE p.site_id IN "
-            f"(SELECT sp2.site_id FROM core.site_project sp2 WHERE sp2.project_id = ${idx}))"
+            f"pl.site_id IN (SELECT sp.site_id FROM core.site_project sp WHERE sp.project_id = ${idx})"
         )
         params.append(project_id)
         idx += 1
 
     where = " WHERE " + " AND ".join(filters) if filters else ""
 
-    count_row = await fetchrow(
-        f"SELECT COUNT(*) FROM {t[0]} r{where}", *params
-    )
-    total_count = count_row[0] if count_row else 0
+    if level == "specimen":
+        count_row = await fetchrow(
+            f"""SELECT COUNT(*)
+                FROM core.result_desc_specimen r
+                JOIN core.specimen sp ON r.specimen_id = sp.specimen_id
+                JOIN core.plot pl ON sp.plot_id = pl.plot_id
+                {where}""", *params
+        )
+        total_count = count_row[0] if count_row else 0
 
-    offset = (page - 1) * page_size
-    params.extend([page_size, offset])
+        offset = (page - 1) * page_size
+        params.extend([page_size, offset])
 
-    rows = await fetch(
-        f"""SELECT r.{t[4]} AS prop_id, prop.{t[12]} AS prop_label, prop.{t[13]} AS prop_uri,
-                   r.{t[5]} AS thes_id, th.{t[15]} AS thes_label, th.{t[16]} AS thes_def, th.{t[17]} AS thes_uri,
-                   s.site_code, pl.plot_code
-            FROM {t[0]} r
-            JOIN {t[1]} o ON r.{t[6]} = o.{t[6]} AND r.{t[7]} = o.{t[7]}
-            JOIN {t[2]} prop ON o.{t[6]} = prop.{t[11]}
-            JOIN {t[3]} th ON o.{t[7]} = th.{t[14]}
-            JOIN core.plot pl ON {t[9]} = {t[10]}
-            JOIN core.site s ON pl.site_id = s.site_id
-            {where}
-            ORDER BY prop.{t[12]}, th.{t[15]}
-            LIMIT ${idx} OFFSET ${idx+1}""",
-        *params,
-    )
+        rows = await fetch(
+            f"""SELECT prop.label AS prop_label, prop.uri AS prop_uri,
+                       t.label AS thes_label, t.definition AS thes_def, t.uri AS thes_uri,
+                       s.site_code, pl.plot_code
+                FROM core.result_desc_specimen r
+                JOIN core.observation_desc_specimen o
+                    ON r.property_desc_specimen_id = o.property_desc_specimen_id
+                    AND r.thesaurus_desc_specimen_id = o.thesaurus_desc_specimen_id
+                JOIN core.property_desc_specimen prop
+                    ON o.property_desc_specimen_id = prop.property_desc_specimen_id
+                JOIN core.thesaurus_desc_specimen t
+                    ON o.thesaurus_desc_specimen_id = t.thesaurus_desc_specimen_id
+                JOIN core.specimen sp ON r.specimen_id = sp.specimen_id
+                JOIN core.plot pl ON sp.plot_id = pl.plot_id
+                JOIN core.site s ON pl.site_id = s.site_id
+                {where}
+                ORDER BY prop.label, t.label
+                LIMIT ${idx} OFFSET ${idx+1}""",
+            *params,
+        )
+    else:
+        count_row = await fetchrow(
+            f"""SELECT COUNT(*)
+                FROM core.result_desc_plot r
+                JOIN core.plot pl ON r.plot_id = pl.plot_id
+                {where}""", *params
+        )
+        total_count = count_row[0] if count_row else 0
+
+        offset = (page - 1) * page_size
+        params.extend([page_size, offset])
+
+        rows = await fetch(
+            f"""SELECT prop.label AS prop_label, prop.uri AS prop_uri,
+                       t.label AS thes_label, t.definition AS thes_def, t.uri AS thes_uri,
+                       s.site_code, pl.plot_code
+                FROM core.result_desc_plot r
+                JOIN core.observation_desc_plot o
+                    ON r.property_desc_plot_id = o.property_desc_plot_id
+                    AND r.thesaurus_desc_plot_id = o.thesaurus_desc_plot_id
+                JOIN core.property_desc_plot prop
+                    ON o.property_desc_plot_id = prop.property_desc_plot_id
+                JOIN core.thesaurus_desc_plot t
+                    ON o.thesaurus_desc_plot_id = t.thesaurus_desc_plot_id
+                JOIN core.plot pl ON r.plot_id = pl.plot_id
+                JOIN core.site s ON pl.site_id = s.site_id
+                {where}
+                ORDER BY prop.label, t.label
+                LIMIT ${idx} OFFSET ${idx+1}""",
+            *params,
+        )
 
     items = [{
         "property_label": r["prop_label"],
@@ -277,12 +293,11 @@ async def soil_type_distribution(
     classification: str = Query("fao", description="'fao' or 'ghana'"),
     project_id: int | None = None,
 ):
-    if classification == "ghana":
-        prop_table = "core.property_desc_plot"
-        prop_match = "label ILIKE '%Ghana Soil Classification%'"
-    else:
-        prop_table = "core.property_desc_plot"
-        prop_match = "label ILIKE '%FAO Soil Classification%'"
+    prop_match = (
+        "prop.label ILIKE '%Ghana Soil Classification%'"
+        if classification == "ghana"
+        else "prop.label ILIKE '%FAO Soil Classification%'"
+    )
 
     filters: list[str] = []
     params: list = []
@@ -290,23 +305,26 @@ async def soil_type_distribution(
 
     if project_id is not None:
         filters.append(
-            f"r.plot_id IN (SELECT p.plot_id FROM core.plot p WHERE p.site_id IN "
-            f"(SELECT sp2.site_id FROM core.site_project sp2 WHERE sp2.project_id = ${idx}))"
+            f"pl.site_id IN (SELECT sp.site_id FROM core.site_project sp WHERE sp.project_id = ${idx})"
         )
         params.append(project_id)
         idx += 1
 
-    where = " WHERE " + " AND ".join(filters) if filters else ""
+    where = (" WHERE " + " AND ".join(filters)) if filters else ""
 
     rows = await fetch(
         f"""SELECT t.label AS soil_type, COUNT(*) AS count
             FROM core.result_desc_plot r
             JOIN core.observation_desc_plot o
                 ON r.property_desc_plot_id = o.property_desc_plot_id
-                AND r.thesaurus_desc_desc_plot_id = o.thesaurus_desc_desc_plot_id
-            JOIN {prop_table} prop ON o.property_desc_plot_id = prop.property_desc_plot_id
-            JOIN core.thesaurus_desc_plot t ON o.thesaurus_desc_desc_plot_id = t.thesaurus_desc_desc_plot_id
-            {where} {'AND' if where else 'WHERE'} {prop_match}
+                AND r.thesaurus_desc_plot_id = o.thesaurus_desc_plot_id
+            JOIN core.property_desc_plot prop
+                ON o.property_desc_plot_id = prop.property_desc_plot_id
+            JOIN core.thesaurus_desc_plot t
+                ON o.thesaurus_desc_plot_id = t.thesaurus_desc_plot_id
+            JOIN core.plot pl ON r.plot_id = pl.plot_id
+            {where}
+            {'AND' if where else 'WHERE'} {prop_match}
             GROUP BY t.label
             ORDER BY count DESC""",
         *params,

@@ -1,0 +1,370 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ISO 28258 ETL Configuration",
+  "description": "Configuration file for mapping CSV columns to the ISO 28258 soil database schema.",
+  "type": "object",
+  "required": ["project"],
+  "properties": {
+    "project": {
+      "type": "object",
+      "title": "Project",
+      "required": ["name", "mapping_rules"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "Project name",
+          "description": "Short name identifying this data import project."
+        },
+        "description": {
+          "type": "string",
+          "title": "Project description",
+          "description": "Brief description of the data import project."
+        },
+        "mapping_rules": {
+          "type": "object",
+          "title": "Mapping rules",
+          "description": "Rules that map CSV column names to the database schema.",
+          "required": ["site", "plot", "specimen"],
+          "properties": {
+            "site": {
+              "type": "object",
+              "title": "Site mapping",
+              "properties": {
+                "position": {
+                  "type": "object",
+                  "title": "Position columns",
+                  "properties": {
+                    "latitude": {
+                      "$ref": "#/$defs/column_field",
+                      "title": "Latitude",
+                      "description": "Latitude column - point geometry will be generated from this."
+                    },
+                    "longitude": {
+                      "$ref": "#/$defs/column_field",
+                      "title": "Longitude",
+                      "description": "Longitude column - point geometry will be generated from this."
+                    },
+                    "altitude": {
+                      "$ref": "#/$defs/column_field",
+                      "title": "Altitude",
+                      "description": "Altitude column - point geometry will be generated from this."
+                    }
+                  }
+                }
+              }
+            },
+            "plot": {
+              "type": "object",
+              "title": "Plot mapping",
+              "required": ["plot_code"],
+              "properties": {
+                "plot_code": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Plot code",
+                  "description": "Unique identifier column for the plot. Required."
+                },
+                "time_stamp": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Time stamp",
+                  "description": "Sampling date column."
+                },
+                "altitude": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Altitude",
+                  "description": "Altitude column for the plot."
+                },
+                "positional_accuracy": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Positional accuracy",
+                  "description": "GPS positional accuracy column."
+                },
+                "position": {
+                  "type": "object",
+                  "title": "Plot position",
+                  "properties": {
+                    "latitude": {
+                      "$ref": "#/$defs/column_field",
+                      "title": "Latitude"
+                    },
+                    "longitude": {
+                      "$ref": "#/$defs/column_field",
+                      "title": "Longitude"
+                    }
+                  }
+                },
+                "slope_up": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Slope up"
+                },
+                "slope_down": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Slope down"
+                },
+                "plot_individual": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Plot individual",
+                  "description": "Surveyor or individual associated with the plot."
+                },
+                "text_results": {
+                  "type": "array",
+                  "title": "Plot text results",
+                  "items": {
+                    "$ref": "#/$defs/text_result_item"
+                  }
+                },
+                "descriptive_results": {
+                  "type": "array",
+                  "title": "Plot descriptive results",
+                  "items": {
+                    "$ref": "#/$defs/descriptive_result_item"
+                  }
+                },
+                "numeric_results": {
+                  "type": "array",
+                  "title": "Plot numeric results",
+                  "items": {
+                    "$ref": "#/$defs/numeric_result_item"
+                  }
+                }
+              }
+            },
+            "specimen": {
+              "type": "object",
+              "title": "Specimen mapping",
+              "required": ["sample_id_column", "upper_depth", "lower_depth"],
+              "properties": {
+                "sample_id_column": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Sample ID column",
+                  "description": "Column in chemistry/spectral CSV that matches plot_code from field data. Required."
+                },
+                "upper_depth": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Upper depth",
+                  "description": "Upper depth of the soil layer (cm). Required."
+                },
+                "lower_depth": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Lower depth",
+                  "description": "Lower depth of the soil layer (cm). Required."
+                },
+                "code": {
+                  "$ref": "#/$defs/column_field",
+                  "title": "Code (Layer ID)",
+                  "description": "Unique layer/horizon identifier column."
+                },
+                "organization": {
+                  "type": "object",
+                  "title": "Organisation / Laboratory",
+                  "properties": {
+                    "laboratory": {
+                      "$ref": "#/$defs/laboratory_field",
+                      "title": "Laboratory",
+                      "description": "Name of the laboratory where measurements were done. If column_name is empty, default_value is used for all records."
+                    },
+                    "laboratory_spectral": {
+                      "$ref": "#/$defs/laboratory_field",
+                      "title": "Laboratory (spectral)",
+                      "description": "Name of the laboratory for spectral measurements. If column_name is empty, default_value is used."
+                    }
+                  }
+                },
+                "text_results": {
+                  "type": "array",
+                  "title": "Specimen text results",
+                  "items": {
+                    "$ref": "#/$defs/text_result_item"
+                  }
+                },
+                "descriptive_results": {
+                  "type": "array",
+                  "title": "Specimen descriptive results",
+                  "items": {
+                    "$ref": "#/$defs/descriptive_result_item"
+                  }
+                },
+                "phys_chem_results": {
+                  "type": "array",
+                  "title": "Physico-chemical results",
+                  "items": {
+                    "$ref": "#/$defs/phys_chem_result_item"
+                  }
+                },
+                "spectra_derived_results": {
+                  "type": "array",
+                  "title": "Spectral derived results",
+                  "items": {
+                    "$ref": "#/$defs/spectra_derived_result_item"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "column_field": {
+      "type": "object",
+      "description": "A field that maps to a CSV column name.",
+      "properties": {
+        "column_name": {
+          "type": "string",
+          "title": "Column name",
+          "description": "Name of the column in the CSV file."
+        },
+        "note": {
+          "type": "string",
+          "title": "Note"
+        },
+        "notes": {
+          "type": "string",
+          "title": "Notes"
+        }
+      }
+    },
+    "laboratory_field": {
+      "type": "object",
+      "description": "Laboratory reference with optional default value.",
+      "properties": {
+        "column_name": {
+          "type": "string",
+          "title": "Column name",
+          "description": "CSV column containing the laboratory name."
+        },
+        "default_value": {
+          "type": "string",
+          "title": "Default value",
+          "description": "Default laboratory name used when column_name is empty."
+        },
+        "notes": {
+          "type": "string",
+          "title": "Notes"
+        }
+      }
+    },
+    "text_result_item": {
+      "type": "object",
+      "title": "Text result",
+      "properties": {
+        "column_name": {
+          "type": "string",
+          "title": "Column name"
+        },
+        "db_property_uri": {
+          "type": "string",
+          "title": "Property URI",
+          "description": "Database property URI for the text result."
+        }
+      }
+    },
+    "descriptive_result_item": {
+      "type": "object",
+      "title": "Descriptive result",
+      "description": "Accepts either db_uri_code (plot convention) or db_property_uri (specimen convention).",
+      "properties": {
+        "column_name": {
+          "type": "string",
+          "title": "Column name"
+        },
+        "db_uri_code": {
+          "type": "string",
+          "title": "URI code",
+          "description": "Database URI code for the descriptive result."
+        },
+        "db_property_uri": {
+          "type": "string",
+          "title": "Property URI",
+          "description": "Database property URI for the descriptive result."
+        }
+      }
+    },
+    "numeric_result_item": {
+      "type": "object",
+      "title": "Numeric result",
+      "properties": {
+        "column_name": {
+          "type": "string",
+          "title": "Column name"
+        },
+        "db_property_uri": {
+          "type": "string",
+          "title": "Property URI",
+          "description": "Database property URI for the numeric result."
+        },
+        "db_procedure_uri": {
+          "type": "string",
+          "title": "Procedure URI",
+          "description": "Database procedure URI describing the measurement method."
+        },
+        "db_unit_uri": {
+          "type": "string",
+          "title": "Unit URI",
+          "description": "Unit of measurement URI (e.g. qudt.org/vocab/unit/PERCENT)."
+        }
+      }
+    },
+    "phys_chem_result_item": {
+      "type": "object",
+      "title": "Physico-chemical result",
+      "properties": {
+        "column_name": {
+          "type": "string",
+          "title": "Column name"
+        },
+        "db_property_uri": {
+          "type": "string",
+          "title": "Property URI",
+          "description": "Database property URI for the physico-chemical property."
+        },
+        "db_procedure_uri": {
+          "type": "string",
+          "title": "Procedure URI",
+          "description": "Database procedure URI describing the analytical method."
+        },
+        "db_unit_uri": {
+          "type": "string",
+          "title": "Unit URI",
+          "description": "Unit of measurement URI."
+        }
+      }
+    },
+    "spectra_derived_result_item": {
+      "type": "object",
+      "title": "Spectral derived result",
+      "description": "Result derived from spectral analysis using a predictive model.",
+      "properties": {
+        "column_name": {
+          "type": "string",
+          "title": "Column name"
+        },
+        "db_property_uri": {
+          "type": "string",
+          "title": "Property URI",
+          "description": "Database property URI for the spectral derived property."
+        },
+        "db_procedure_uri": {
+          "type": "string",
+          "title": "Procedure URI",
+          "description": "Database procedure URI describing the analytical method."
+        },
+        "db_unit_uri": {
+          "type": "string",
+          "title": "Unit URI",
+          "description": "Unit of measurement URI."
+        },
+        "model": {
+          "type": "string",
+          "title": "Prediction model",
+          "description": "Name of the predictive model used (e.g. Partial least squares regression)."
+        },
+        "laboratory_type": {
+          "type": "string",
+          "title": "Laboratory type",
+          "description": "Laboratory type identifier, typically laboratory_spectral."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,235 @@
+{
+  "project": {
+    "name": "GhaSIS",
+    "description": "Ghana Soil Information System data",
+    "mapping_rules": {
+      "site": {
+        "position": {
+          "latitude": {
+            "column_name": "Latitude",
+            "note": "latitude, point will be generated from this"
+          },
+          "longitude":{
+            "column_name": "Longitude",
+            "note": "longitude, point will be generated from this"
+          },
+          "altitude":{
+            "column_name": "",
+            "note": "altitude, point will be generated from this"
+          }
+        }
+      },
+      "plot": {
+        "time_stamp": {
+          "column_name": "samplingdate"
+        },
+        "altitude": {
+          "column_name": ""
+        },
+        "plot_code": {
+          "column_name": "Pr_Key"
+        },
+        "positional_accuracy": {
+          "column_name": ""
+        },
+        "position": {
+          "latitude": {
+            "column_name": "Latitude",
+            "note": "latitude, point will be generated from this"
+          },
+          "longitude":{
+            "column_name": "Longitude",
+            "note": "longitude, point will be generated from this"
+          }
+        },
+        "slope_up": {
+          "column_name": ""
+        },
+        "slope_down": {
+          "column_name": ""
+        },
+        "plot_individual": {
+            "column_name": ""
+        },
+        "text_results":[
+          {
+            "column_name": "",
+            "db_property_uri": ""
+          }
+        ],
+        "descriptive_results":[
+          {
+            "column_name": "FAO88",
+            "db_uri_code": "w3id.org/glosis/model/profile/soilClassificationFAOProperty"
+          },
+          {
+            "column_name": "LocalCls",
+            "db_uri_code": "w3id.org/glosis/model/profile/SoilClassification"
+          },
+          {
+            "column_name": "SlpPosit",
+            "db_uri_code": "w3id.org/glosis/model/siteplot/LandformComplex"
+          },
+          {
+            "column_name": "ParMat",
+            "db_uri_code": "w3id.org/glosis/model/siteplot/parentLithologyProperty"
+          },
+          {
+            "column_name": "Drainage",
+            "db_uri_code": "w3id.org/glosis/model/common/infiltrationRateClassProperty"
+          }
+        ],
+        "numeric_results":[
+          {
+            "column_name": "RockDpth",
+            "db_property_uri": "w3id.org/glosis/model/common/soilDepthBedrockProperty",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/fieldObservation",
+            "db_unit_uri": "qudt.org/vocab/unit/CentiM"
+          }
+        ]
+      },
+      "specimen": {
+        "sample_id_column": {
+          "column_name": "Pr_Key",
+          "notes": "Column name in chemistry/spectral CSV that matches plot_code from field data"
+        },
+        "upper_depth": {
+          "column_name": "UpDpth"
+        },
+        "lower_depth": {
+          "column_name": "LowDpth"
+        },
+        "code":{
+          "column_name": "LayerID"
+        },
+        "organization": {
+          "laboratory": {
+            "column_name": "",
+            "default_value": "CSIR-SRI",
+            "notes": "Name of the laboratory where measurements were done. If column_name is empty, default_value is used for all records."
+          },
+          "laboratory_spectral": {
+            "column_name": "",
+            "default_value": "",
+            "notes": "Name of the laboratory for spectral measurements. If column_name is empty, default_value is used."
+          }
+        },
+        "text_results":[
+          {
+            "column_name": "",
+            "db_property_uri": ""
+          }
+        ],
+        "descriptive_results":[
+          {
+            "column_name": "COAsFrg",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/CoarseFragments"
+          }
+        ],
+        "phys_chem_results": [
+          {
+            "column_name": "Sand",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/Sand",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/pSAProcedure-hydrometer-disp",
+            "db_unit_uri": "qudt.org/vocab/unit/PERCENT"
+          }, {
+            "column_name": "Silt",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/Silt",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/pSAProcedure-hydrometer-disp",
+            "db_unit_uri": "qudt.org/vocab/unit/PERCENT"
+          },{
+            "column_name": "Clay",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/Clay",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/pSAProcedure-hydrometer-disp",
+            "db_unit_uri": "qudt.org/vocab/unit/PERCENT"
+          },{
+            "column_name": "BlkDens",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/BulkDensityWholeSoil",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/bulkDensityWholeSoilProcedure-BlkDensW_we-co-unkn",
+            "db_unit_uri": "qudt.org/vocab/unit/KiloGM-PER-M3"
+          },{
+            "column_name": "pH",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/PH",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/pHProcedure-pHH2O_ratio1-1",
+            "db_unit_uri": "qudt.org/vocab/unit/PH"
+          },{
+            "column_name": "EC",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/ElectricalConductivity",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/electricalConductivityProcedure-EC_ratio1-2.5",
+            "db_unit_uri": "qudt.org/vocab/unit/DeciS-PER-M"
+          },{
+            "column_name": "ExCa",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/CalciumExchangeableBases",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/exchangeableBasesProcedure-ExchBases_ph7-nh4oac-fp",
+            "db_unit_uri": "qudt.org/vocab/unit/CentiMOL-PER-KiloGM"
+          },{
+            "column_name": "ExMg",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/MagnesiumExchangeableBases",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/exchangeableBasesProcedure-ExchBases_ph7-nh4oac-fp",
+            "db_unit_uri": "qudt.org/vocab/unit/CentiMOL-PER-KiloGM"
+          },{
+            "column_name": "ExNa",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/SodiumExchangeableBases",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/exchangeableBasesProcedure-ExchBases_ph7-nh4oac-fp",
+            "db_unit_uri": "qudt.org/vocab/unit/CentiMOL-PER-KiloGM"
+          },{
+            "column_name": "ExK",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/PotassiumExchangeableBases",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/exchangeableBasesProcedure-ExchBases_ph7-nh4oac-fp",
+            "db_unit_uri": "qudt.org/vocab/unit/CentiMOL-PER-KiloGM"
+          },{
+            "column_name": "ExBases",
+            "db_property_uri": "w3id.org/glosis/model/codelists/physioChemicalPropertyCode-Basexc",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/exchangeableBasesProcedure-ExchBases_ph7-nh4oac-fp",
+            "db_unit_uri": "qudt.org/vocab/unit/CentiMOL-PER-KiloGM"
+          },{
+            "column_name": "CecSoil",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/CationExchangeCapacitycSoil",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/cationExchangeCapacitySoilProcedure-CEC_ph7-nh4oac",
+            "db_unit_uri": "qudt.org/vocab/unit/CentiMOL-PER-KiloGM"
+          },{
+            "column_name": "Bsat",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/BaseSaturation",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/baseSaturationProcedure-BSat_calcul-cec",
+            "db_unit_uri": "qudt.org/vocab/unit/PERCENT"
+          },{
+            "column_name": "OrgC",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/CarbonOrganic",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/carbonOrganicProcedure-OrgC_wc-cro3-walkleyblack",
+            "db_unit_uri": "qudt.org/vocab/unit/PERCENT"
+          },{
+            "column_name": "TotalN",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/NitrogenTotal",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/nitrogenTotalProcedure-TotalN_kjeldahl",
+            "db_unit_uri": "qudt.org/vocab/unit/PERCENT"
+          },{
+            "column_name": "AvailP",
+            "db_property_uri": "w3id.org/glosis/model/codelists/physioChemicalPropertyCode-Phoext",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/extractableElementsProcedure-Extr_hcl-nh4f-bray1",
+            "db_unit_uri": "qudt.org/vocab/unit/PPM"
+          },{
+            "column_name": "AvailK",
+            "db_property_uri": "w3id.org/glosis/model/codelists/physioChemicalPropertyCode-Potext",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/extractableElementsProcedure-Extr_hcl-nh4f-bray1",
+            "db_unit_uri": "qudt.org/vocab/unit/PPM"
+          },{
+            "column_name": "ExAcids",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/AcidityExchangeable",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/acidityExchangeableProcedure-ExchAcid_ph0-kcl1m",
+            "db_unit_uri": "qudt.org/vocab/unit/CentiMOL-PER-KiloGM"
+          },{
+            "column_name": "OM",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/OrganicMatter",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/organicMatterProcedure-OrgM_calcul-oc1.73",
+            "db_unit_uri": "qudt.org/vocab/unit/PERCENT"
+          },{
+            "column_name": "TotalP",
+            "db_property_uri": "w3id.org/glosis/model/layerhorizon/PhosphorusTotalElements",
+            "db_procedure_uri": "w3id.org/glosis/model/procedure/totalElementsProcedure-Total_h2so4",
+            "db_unit_uri": "qudt.org/vocab/unit/PPM"
+          }
+        ]
+      }
+    }
+  }
+}

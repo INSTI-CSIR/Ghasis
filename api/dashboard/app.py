@@ -1,7 +1,10 @@
 import httpx
+import json
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import pydeck as pdk
 import streamlit as st
 
@@ -10,7 +13,7 @@ API_BASE = st.sidebar.text_input("API URL", value="http://localhost:8000", key="
 st.sidebar.divider()
 page = st.sidebar.radio(
     "Navigate",
-    ["Overview", "Explorer", "Soil Analysis", "Export"],
+    ["Overview", "Explorer", "Soil Analysis", "Advanced Analysis", "Export"],
     index=0,
 )
 
@@ -86,7 +89,7 @@ if page == "Overview":
 elif page == "Explorer":
     st.title("Data Explorer")
 
-    tab1, tab2, tab3 = st.tabs(["Projects", "Sites", "Specimens"])
+    tab1, tab2, tab3, tab4 = st.tabs(["Projects", "Sites", "Plots", "Specimens"])
 
     with tab1:
         st.subheader("Projects")
@@ -139,6 +142,37 @@ elif page == "Explorer":
             st.info("No sites found")
 
     with tab3:
+        st.subheader("Plots")
+        search = st.text_input("Search plot codes", key="plot_search")
+        site_id = st.number_input("Filter by site ID", min_value=1, step=1, key="plot_site_filter")
+        params = {"page_size": 100}
+        if search:
+            params["search"] = search
+        if site_id:
+            params["site_id"] = int(site_id)
+        data = api_get("/plots", params)
+        if data and data["items"]:
+            st.dataframe(pd.DataFrame(data["items"]), use_container_width=True, hide_index=True)
+            st.caption(f"Showing {len(data['items'])} of {data['total']} plots")
+
+            plot_ids = [p["plot_id"] for p in data["items"]]
+            sel_id = st.selectbox("Select plot for detail", options=plot_ids, key="plot_sel")
+            if sel_id:
+                detail = api_get(f"/plots/{sel_id}")
+                if detail:
+                    c1, c2 = st.columns(2)
+                    c1.write(f"**Plot {detail['plot_code'] or detail['plot_id']}**")
+                    c2.write(f"**Altitude:** {detail.get('altitude', '–')} m")
+                    if detail["specimens"]:
+                        st.write(f"**{len(detail['specimens'])} specimens:**")
+                        st.dataframe(pd.DataFrame(detail["specimens"]), use_container_width=True, hide_index=True)
+                    if detail["profiles"]:
+                        st.write(f"**{len(detail['profiles'])} profiles:**")
+                        st.dataframe(pd.DataFrame(detail["profiles"]), use_container_width=True, hide_index=True)
+        else:
+            st.info("No plots found")
+
+    with tab4:
         st.subheader("Specimens")
         search = st.text_input("Search specimen codes", key="spec_search")
         plot_id = st.number_input("Filter by plot ID", min_value=1, step=1, key="spec_plot_filter")
@@ -256,6 +290,353 @@ elif page == "Soil Analysis":
             st.info("No results for this selection")
 
 
+# ── Advanced Analysis ─────────────────────────────────────────────────────────
+elif page == "Advanced Analysis":
+    st.title("Advanced Analysis")
+
+    props_data = api_get("/properties/phys-chem", {"page_size": 200})
+    properties = props_data["items"] if props_data else []
+    prop_map = {p["label"]: p["property_phys_chem_id"] for p in properties}
+
+    atab1, atab2, atab3, atab4, atab5 = st.tabs([
+        "Correlation", "Multi-Property Comparison",
+        "Statistical Summary", "Heatmap Map", "Soil Types",
+    ])
+
+    # ── Tab 1: Correlation ────────────────────────────────────────────────────
+    with atab1:
+        st.subheader("Property Correlation")
+        st.caption("Compare two soil properties across specimens")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            prop_a = st.selectbox("Property A", options=sorted(prop_map.keys()), key="corr_a")
+        with col2:
+            prop_b = st.selectbox("Property B", options=sorted(prop_map.keys()),
+                                  index=min(1, len(prop_map) - 1), key="corr_b")
+
+        depth_range = st.slider("Depth range (cm)", 0, 200, (0, 100), key="corr_depth")
+
+        if prop_a and prop_b and prop_a != prop_b:
+            result = api_get("/analysis/correlation", {
+                "property_id_a": prop_map[prop_a],
+                "property_id_b": prop_map[prop_b],
+                "depth_min": depth_range[0],
+                "depth_max": depth_range[1],
+            })
+            if result and result["points"]:
+                corr = result["correlation"]
+                count = result["count"]
+
+                c1, c2 = st.columns(2)
+                c1.metric("Pearson r", f"{corr:.4f}")
+                c2.metric("Sample size", count)
+
+                pts = pd.DataFrame(result["points"])
+
+                fig = px.scatter(
+                    pts, x="value_a", y="value_b",
+                    color="site_code",
+                    title=f"{prop_a} vs {prop_b} (r = {corr:.4f})",
+                    labels={"value_a": prop_a, "value_b": prop_b, "site_code": "Site"},
+                    hover_data=["depth", "specimen_id"],
+                )
+
+                if len(pts) >= 2:
+                    x_range = np.linspace(pts["value_a"].min(), pts["value_a"].max(), 100)
+                    mean_a = pts["value_a"].mean()
+                    mean_b = pts["value_b"].mean()
+                    std_a = pts["value_a"].std() if len(pts) > 1 else 1
+                    std_b = pts["value_b"].std() if len(pts) > 1 else 1
+                    y_pred = mean_b + corr * (std_b / std_a) * (x_range - mean_a)
+                    fig.add_trace(go.Scatter(
+                        x=x_range, y=y_pred,
+                        mode="lines", name="Regression",
+                        line=dict(color="red", dash="dash"),
+                    ))
+
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("No matching data for these properties")
+        else:
+            st.info("Select two different properties")
+
+    # ── Tab 2: Multi-Property Comparison ──────────────────────────────────────
+    with atab2:
+        st.subheader("Multi-Property Comparison")
+        st.caption("Compare mean values of multiple properties across sites")
+
+        selected_props = st.multiselect(
+            "Select properties to compare",
+            options=sorted(prop_map.keys()),
+            default=sorted(prop_map.keys())[:3] if len(prop_map) >= 3 else sorted(prop_map.keys()),
+            key="multi_props",
+        )
+        depth_range = st.slider("Depth range (cm)", 0, 200, (0, 50), key="multi_depth")
+
+        if selected_props:
+            all_site_data = {}
+            for prop_name in selected_props:
+                result = api_get("/results/phys-chem", {
+                    "property_id": prop_map[prop_name],
+                    "depth_min": depth_range[0],
+                    "depth_max": depth_range[1],
+                    "page_size": 1000,
+                })
+                if result and result["items"]:
+                    df = pd.DataFrame(result["items"])
+                    if "site_code" in df.columns:
+                        site_means = df.groupby("site_code")["value"].mean()
+                        all_site_data[prop_name] = site_means.to_dict()
+
+            if all_site_data:
+                sites = sorted(set().union(*[d.keys() for d in all_site_data.values()]))
+                comparison_df = pd.DataFrame(
+                    {prop: [all_site_data[prop].get(s, None) for s in sites] for prop in selected_props},
+                    index=sites,
+                )
+                comparison_df.index.name = "site_code"
+
+                fig = go.Figure()
+                colors = px.colors.qualitative.Plotly
+                for i, prop in enumerate(selected_props):
+                    fig.add_trace(go.Bar(
+                        name=prop,
+                        x=comparison_df.index,
+                        y=comparison_df[prop],
+                        marker_color=colors[i % len(colors)],
+                    ))
+                fig.update_layout(
+                    barmode="group",
+                    title="Mean Property Values by Site",
+                    xaxis_title="Site",
+                    yaxis_title="Value",
+                    xaxis_tickangle=-45,
+                )
+                st.plotly_chart(fig, use_container_width=True)
+
+                st.subheader("Normalized Comparison (z-scores)")
+                numeric_df = comparison_df.apply(pd.to_numeric, errors="coerce")
+                z_df = (numeric_df - numeric_df.mean()) / numeric_df.std()
+                fig2 = go.Figure()
+                for i, prop in enumerate(selected_props):
+                    fig2.add_trace(go.Scatter(
+                        name=prop,
+                        x=z_df.index,
+                        y=z_df[prop],
+                        mode="lines+markers",
+                        line=dict(color=colors[i % len(colors)]),
+                    ))
+                fig2.update_layout(
+                    title="Normalized Property Trends by Site",
+                    xaxis_title="Site",
+                    yaxis_title="Z-Score",
+                    xaxis_tickangle=-45,
+                )
+                st.plotly_chart(fig2, use_container_width=True)
+
+                with st.expander("Raw comparison data"):
+                    st.dataframe(comparison_df, use_container_width=True)
+            else:
+                st.info("No data available for selected properties")
+        else:
+            st.info("Select at least one property")
+
+    # ── Tab 3: Statistical Summary ────────────────────────────────────────────
+    with atab3:
+        st.subheader("Statistical Summary")
+        st.caption("Per-site statistics for a selected soil property")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            stat_prop = st.selectbox("Property", options=sorted(prop_map.keys()), key="stat_prop")
+        with col2:
+            depth_range = st.slider("Depth range (cm)", 0, 200, (0, 50), key="stat_depth")
+
+        if stat_prop:
+            result = api_get("/analysis/stats", {
+                "property_id": prop_map[stat_prop],
+                "depth_min": depth_range[0],
+                "depth_max": depth_range[1],
+            })
+
+            if result and result.get("overall"):
+                overall = result["overall"]
+                st.subheader("Overall Statistics")
+                c1, c2, c3, c4, c5 = st.columns(5)
+                c1.metric("Count", overall["count"])
+                c2.metric("Mean", f"{overall['mean']:.2f}")
+                c3.metric("Median", f"{overall['median']:.2f}")
+                c4.metric("Std Dev", f"{overall['stddev']:.2f}")
+                c5.metric("Range", f"{overall['min']:.2f} – {overall['max']:.2f}")
+
+                st.divider()
+
+                if result["by_site"]:
+                    st.subheader("Per-Site Statistics")
+                    stats_df = pd.DataFrame(result["by_site"])
+                    st.dataframe(stats_df, use_container_width=True, hide_index=True)
+
+                    fig = make_subplots(rows=1, cols=2, subplot_titles=("Mean ± Std Dev by Site", "Distribution Spread"))
+                    fig.add_trace(
+                        go.Bar(
+                            x=stats_df["site_code"],
+                            y=stats_df["mean"],
+                            error_y=dict(type="data", array=stats_df["stddev"], visible=True),
+                            name="Mean ± StdDev",
+                            marker_color="steelblue",
+                        ),
+                        row=1, col=1,
+                    )
+                    fig.add_trace(
+                        go.Box(
+                            x=stats_df["site_code"],
+                            q1=stats_df["q1"],
+                            median=stats_df["median"],
+                            q3=stats_df["q3"],
+                            lowerfence=stats_df["min"],
+                            upperfence=stats_df["max"],
+                            name="Quartiles",
+                        ),
+                        row=1, col=2,
+                    )
+                    fig.update_layout(
+                        height=400,
+                        showlegend=False,
+                        xaxis_tickangle=-45,
+                        xaxis2_tickangle=-45,
+                    )
+                    st.plotly_chart(fig, use_container_width=True)
+                else:
+                    st.info("No per-site data available")
+            else:
+                st.info("No data available for this selection")
+
+    # ── Tab 4: Heatmap Map ────────────────────────────────────────────────────
+    with atab4:
+        st.subheader("Site Map — Colored by Property Value")
+        st.caption("Sites colored by mean value of a selected property")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            heat_prop = st.selectbox("Property", options=sorted(prop_map.keys()), key="heat_prop")
+        with col2:
+            depth_range = st.slider("Depth range (cm)", 0, 200, (0, 50), key="heat_depth")
+
+        if heat_prop:
+            sites_data = api_get("/sites", {"page_size": 1000})
+            results_data = api_get("/results/phys-chem", {
+                "property_id": prop_map[heat_prop],
+                "depth_min": depth_range[0],
+                "depth_max": depth_range[1],
+                "page_size": 1000,
+            })
+
+            if sites_data and sites_data["items"] and results_data and results_data["items"]:
+                sites_df = pd.DataFrame(sites_data["items"])
+                results_df = pd.DataFrame(results_data["items"])
+
+                if "site_code" in results_df.columns:
+                    site_means = results_df.groupby("site_code")["value"].mean().reset_index()
+                    site_means.columns = ["site_code", "mean_value"]
+                    merged = sites_df.merge(site_means, on="site_code", how="inner")
+                    merged = merged.dropna(subset=["latitude", "longitude"])
+
+                    if not merged.empty:
+                        v_min = merged["mean_value"].min()
+                        v_max = merged["mean_value"].max()
+                        v_range = v_max - v_min if v_max != v_min else 1
+
+                        def value_to_color(v):
+                            t = (v - v_min) / v_range
+                            r = int(255 * t)
+                            b = int(255 * (1 - t))
+                            return [r, 50, b, 200]
+
+                        merged["color"] = merged["mean_value"].apply(value_to_color)
+                        midpoint = [merged["latitude"].mean(), merged["longitude"].mean()]
+
+                        layer = pdk.Layer(
+                            "ScatterplotLayer",
+                            data=merged,
+                            get_position=["longitude", "latitude"],
+                            get_radius=300,
+                            get_fill_color="color",
+                            pickable=True,
+                            auto_highlight=True,
+                        )
+
+                        tooltip = {
+                            "text": "{site_code}\nMean: {mean_value:.2f}",
+                        }
+
+                        st.pydeck_chart(
+                            pdk.Deck(
+                                initial_view_state=pdk.ViewState(
+                                    latitude=midpoint[0],
+                                    longitude=midpoint[1],
+                                    zoom=8,
+                                ),
+                                layers=[layer],
+                                tooltip=tooltip,
+                            ),
+                            use_container_width=True,
+                        )
+
+                        st.caption(f"Color scale: blue ({v_min:.2f}) → red ({v_max:.2f})")
+                    else:
+                        st.info("No sites with coordinates and matching results")
+                else:
+                    st.info("Results don't have site codes — fetching specimen details...")
+            else:
+                st.info("No data available for this selection")
+
+    # ── Tab 5: Soil Types ─────────────────────────────────────────────────────
+    with atab5:
+        st.subheader("Soil Type Distribution")
+        st.caption("Distribution of soil classification types")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            classification = st.selectbox("Classification", options=["fao", "ghana"], key="soil_class")
+        with col2:
+            proj_id = st.number_input("Filter by project (optional)", min_value=1, step=1, key="soil_proj")
+
+        params = {"classification": classification}
+        if proj_id:
+            params["project_id"] = int(proj_id)
+
+        result = api_get("/analysis/soil-types", params)
+        if result and result["items"]:
+            df = pd.DataFrame(result["items"])
+
+            tab_pie, tab_bar = st.tabs(["Pie Chart", "Bar Chart"])
+
+            with tab_pie:
+                fig = px.pie(
+                    df, values="count", names="soil_type",
+                    title=f"{classification.upper()} Soil Type Distribution",
+                    hole=0.3,
+                )
+                fig.update_traces(textposition="inside", textinfo="percent+label")
+                st.plotly_chart(fig, use_container_width=True)
+
+            with tab_bar:
+                fig = px.bar(
+                    df, x="soil_type", y="count",
+                    title=f"{classification.upper()} Soil Type Counts",
+                    color="count",
+                    color_continuous_scale="Blues",
+                )
+                fig.update_layout(xaxis_tickangle=-45)
+                st.plotly_chart(fig, use_container_width=True)
+
+            with st.expander("Raw data"):
+                st.dataframe(df, use_container_width=True, hide_index=True)
+        else:
+            st.info("No descriptive results available for this classification")
+
+
 # ── Export ────────────────────────────────────────────────────────────────────
 elif page == "Export":
     st.title("Data Export")
@@ -269,6 +650,66 @@ elif page == "Export":
                 label="Save sites.csv",
                 data=r.text,
                 file_name="ghasis_sites.csv",
+                mime="text/csv",
+            )
+        else:
+            st.error(f"Export failed: {r.status_code}")
+
+    st.divider()
+
+    st.subheader("Sites GeoJSON")
+    st.write("Download all sites as GeoJSON for GIS tools.")
+    if st.button("Download GeoJSON", key="dl_geojson"):
+        r = httpx.get(f"{API_BASE}/exports/geojson", timeout=60)
+        if r.status_code == 200:
+            st.download_button(
+                label="Save sites.geojson",
+                data=r.text,
+                file_name="ghasis_sites.geojson",
+                mime="application/geo+json",
+            )
+        else:
+            st.error(f"Export failed: {r.status_code}")
+
+    st.divider()
+
+    st.subheader("Plots CSV")
+    st.write("Download plots with coordinates, altitude, and specimen counts.")
+
+    proj_id = st.number_input("Filter by project ID (optional)", min_value=1, step=1, key="exp_plots_proj")
+
+    if st.button("Download Plots CSV", key="dl_plots"):
+        params = {}
+        if proj_id:
+            params["project_id"] = int(proj_id)
+        r = httpx.get(f"{API_BASE}/exports/plots", params=params, timeout=60)
+        if r.status_code == 200:
+            st.download_button(
+                label="Save plots.csv",
+                data=r.text,
+                file_name="ghasis_plots.csv",
+                mime="text/csv",
+            )
+        else:
+            st.error(f"Export failed: {r.status_code}")
+
+    st.divider()
+
+    st.subheader("Specimens CSV")
+    st.write("Download specimens with depth ranges and plot/site context.")
+
+    site_id = st.number_input("Filter by site ID (optional)", min_value=1, step=1, key="exp_spec_site")
+
+    if st.button("Download Specimens CSV", key="dl_specimens"):
+        params = {}
+        if site_id:
+            params["site_id"] = int(site_id)
+        r = httpx.get(f"{API_BASE}/exports/specimens", params=params, timeout=60)
+        if r.status_code == 200:
+            st.download_button(
+                label="Save specimens.csv",
+                data=r.text,
+                file_name="ghasis_specimens.csv",
                 mime="text/csv",
             )
         else:

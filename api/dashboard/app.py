@@ -63,6 +63,9 @@ if page == "Overview":
     if sites_data and sites_data["items"]:
         df = pd.DataFrame(sites_data["items"])
         df = df.dropna(subset=["latitude", "longitude"])
+        df["label"] = df.apply(
+            lambda r: r["site_code"] if r.get("site_code") else f"Site {r['site_id']}", axis=1
+        )
 
         midpoint = [df["latitude"].mean(), df["longitude"].mean()]
 
@@ -84,7 +87,7 @@ if page == "Overview":
                         auto_highlight=True,
                     ),
                 ],
-                tooltip={"text": "{site_code}"},
+                tooltip={"text": "{label}"},
             ),
             use_container_width=True,
         )
@@ -544,10 +547,10 @@ elif page == "Advanced Analysis":
                 sites_df = pd.DataFrame(sites_data["items"])
                 results_df = pd.DataFrame(results_data["items"])
 
-                if "site_code" in results_df.columns:
-                    site_means = results_df.groupby("site_code")["value"].mean().reset_index()
-                    site_means.columns = ["site_code", "mean_value"]
-                    merged = sites_df.merge(site_means, on="site_code", how="inner")
+                if "site_id" in results_df.columns:
+                    site_means = results_df.groupby("site_id")["value"].mean().reset_index()
+                    site_means.columns = ["site_id", "mean_value"]
+                    merged = sites_df.merge(site_means, on="site_id", how="inner")
                     merged = merged.dropna(subset=["latitude", "longitude"])
 
                     if not merged.empty:
@@ -562,6 +565,9 @@ elif page == "Advanced Analysis":
                             return [r, 50, b, 200]
 
                         merged["color"] = merged["mean_value"].apply(value_to_color)
+                        merged["label"] = merged.apply(
+                            lambda r: r["site_code"] if r.get("site_code") else f"Site {r['site_id']}", axis=1
+                        )
                         midpoint = [merged["latitude"].mean(), merged["longitude"].mean()]
 
                         layer = pdk.Layer(
@@ -575,7 +581,7 @@ elif page == "Advanced Analysis":
                         )
 
                         tooltip = {
-                            "text": "{site_code}\nMean: {mean_value:.2f}",
+                            "text": "{label}\nMean: {mean_value:.2f}",
                         }
 
                         st.pydeck_chart(

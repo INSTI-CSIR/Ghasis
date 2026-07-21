@@ -228,6 +228,14 @@ ghasis/
 │   │   ├── database.py     # asyncpg connection pool
 │   │   ├── models.py       # Pydantic response models
 │   │   └── routes/         # Endpoint handlers
+│   │       ├── sites.py
+│   │       ├── plots.py
+│   │       ├── specimens.py
+│   │       ├── results.py
+│   │       ├── properties.py
+│   │       ├── organisations.py
+│   │       ├── exports.py
+│   │       └── analysis.py
 │   ├── tests/              # Integration test suite
 │   │   ├── conftest.py     # Test fixtures (async client, DB pool)
 │   │   └── test_*.py       # Tests for each route module
@@ -273,6 +281,13 @@ cd api && uv run ghasis-api    # Starts on 0.0.0.0:8000
 | GET | `/organisations/individuals` | Individual contacts |
 | GET | `/exports/sites` | CSV export of sites |
 | GET | `/exports/results` | CSV export of results |
+| GET | `/exports/specimens` | CSV export of specimens |
+| GET | `/exports/plots` | CSV export of plots |
+| GET | `/exports/geojson` | GeoJSON export of all sites |
+| GET | `/analysis/stats` | Per-site statistical summary (mean, median, stddev, quartiles) |
+| GET | `/analysis/correlation` | Correlation between two properties with scatter data |
+| GET | `/analysis/descriptive` | Descriptive results at plot or specimen level |
+| GET | `/analysis/soil-types` | FAO/Ghana soil type distribution |
 
 ### API Tests
 
@@ -299,9 +314,15 @@ uv run streamlit run dashboard/app.py    # Starts on http://localhost:8501
 The dashboard provides:
 
 - **Overview**: KPI summary cards and an interactive map of all sampling sites
-- **Explorer**: Browse and drill down through Projects, Sites, and Specimens
+- **Explorer**: Browse and drill down through Projects, Sites, Plots, and Specimens
 - **Soil Analysis**: Select a soil property, filter by depth range, and view distribution charts, box plots, and site comparisons
-- **Export**: Download filtered datasets as CSV files
+- **Advanced Analysis**:
+  - **Correlation**: Scatter plot with regression line and Pearson r between two soil properties
+  - **Multi-Property Comparison**: Grouped bar chart and normalized z-score trends across sites
+  - **Statistical Summary**: Per-site statistics with error bars, quartile box plots, and overall summary
+  - **Heatmap Map**: Sites colored by mean property value (blue→red gradient)
+  - **Soil Types**: Pie and bar chart of FAO/Ghana soil classification distribution
+- **Export**: Download sites, plots, specimens, and results as CSV or GeoJSON
 
 Requires the API to be running on `localhost:8000` (configurable in the sidebar).
 

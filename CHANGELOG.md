@@ -37,3 +37,45 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 - **Dependencies** (`api/pyproject.toml`): added pytest, pytest-asyncio, httpx as dev
   dependencies; added streamlit and plotly as runtime dependencies for the dashboard.
   Added pytest configuration (`asyncio_mode = "auto"`, session-scoped loop).
+
+
+## [1.1.0] - 2026-07-21
+
+### Added
+
+- **Analysis API endpoints** (`api/app/routes/analysis.py`):
+  - `GET /analysis/stats` — per-site statistical summary (mean, median, stddev, quartiles, min/max)
+  - `GET /analysis/correlation` — correlation between two properties with scatter data and Pearson r
+  - `GET /analysis/descriptive` — descriptive results at plot or specimen level
+  - `GET /analysis/soil-types` — FAO or Ghana soil type distribution
+
+- **New export endpoints** (`api/app/routes/exports.py`):
+  - `GET /exports/specimens` — CSV export of specimens with plot/site context
+  - `GET /exports/plots` — CSV export of plots with coordinates, altitude, and specimen counts
+  - `GET /exports/geojson` — GeoJSON FeatureCollection of all sites for GIS tools
+
+- **Dashboard Explorer enhancements** (`api/dashboard/app.py`):
+  - New **Plots** tab with drill-down to specimens and profiles
+  - Improved navigation between related entities
+
+- **Dashboard Advanced Analysis page** (`api/dashboard/app.py`):
+  - **Correlation** tab — scatter plot with regression line and Pearson r coefficient
+  - **Multi-Property Comparison** tab — grouped bar chart and normalized z-score trends across sites
+  - **Statistical Summary** tab — per-site stats with error bars, quartile box plots, and overall statistics
+  - **Heatmap Map** tab — sites colored by mean property value (blue→red gradient)
+  - **Soil Types** tab — pie and bar chart of FAO/Ghana classification distribution
+
+- **Dashboard Export page enhancements** (`api/dashboard/app.py`):
+  - GeoJSON download button for site data
+  - Plots CSV download with optional project filter
+  - Specimens CSV download with optional site filter
+
+### Changed
+
+- **Dashboard page count**: navigation expanded from 4 to 5 pages (added "Advanced Analysis")
+- **Root endpoint** (`api/app/main.py`): updated endpoints list to include all new analysis and export routes
+
+### Fixed
+
+- **`page_size` validation** (`api/dashboard/app.py:51`): changed `page_size` from 5000 to 1000
+  to comply with the API's maximum constraint of 1000

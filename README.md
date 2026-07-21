@@ -11,6 +11,8 @@ It enables consistent storage, retrieval, and exchange of soil data from multipl
 
 This project provides:
 - **Database Schema**: PostgreSQL implementation of ISO 28258 soil data model
+- **REST API**: FastAPI endpoints for querying and exporting soil data
+- **Dashboard**: Streamlit-based interactive data exploration and visualization
 - **Migrations**: graphile-migrate for database schema management
 - **ETL Tools**: Python scripts for importing soil data from CSV files
 
@@ -38,6 +40,12 @@ The GhaSIS Database follows a modular and extensible architecture:
 
 - **ETL Layer**  
   Python-based tools for extracting, validating, transforming, and loading soil data
+
+- **REST API Layer**  
+  FastAPI-based HTTP API providing paginated, filterable access to all soil data entities
+
+- **Dashboard Layer**  
+  Streamlit-based interactive web dashboard for data exploration, visualization, and export
 
 - **Data Sources**  
   - Legacy soil surveys  
@@ -101,25 +109,42 @@ ETL scripts are written in Python and designed to be reusable and configurable f
 
 ## Quick Start
 
-This repo uses **yarn zero install** (no `yarn install` needed) and **uv** for Python dependencies.
+This repo uses **yarn zero install** and **uv** for Python dependencies.
 
 ### 1. First-time Setup
 
 ```bash
-corepack enable              # Enable yarn (one-time)
+corepack enable              # Enable yarn via corepack (one-time)
+yarn install                 # Install Node.js dependencies
 ```
 
-### 2. Configure Environment
+### 2. Create Database User and Databases
+
+The `ghasis` user needs **superuser** privileges to create PostGIS and pgcrypto extensions:
+
+```bash
+sudo -u postgres psql -c "CREATE USER ghasis WITH PASSWORD 'ghasis' SUPERUSER CREATEDB;"
+sudo -u postgres psql -c "CREATE DATABASE ghasis OWNER ghasis;"
+sudo -u postgres psql -c "CREATE DATABASE ghasis_shadow OWNER ghasis;"
+```
+
+Also ensure the `postgres` user has a password set (needed by `ROOT_DATABASE_URL` over TCP):
+
+```bash
+sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'yourpassword';"
+```
+
+### 3. Configure Environment
 
 Create a `.env` file with your database credentials:
 
 ```bash
-DATABASE_URL=postgres://user:password@localhost:5432/ghasis
-SHADOW_DATABASE_URL=postgres://user:password@localhost:5432/ghasis_shadow
-ROOT_DATABASE_URL=postgres://user:password@localhost:5432/postgres
+ROOT_DATABASE_URL=postgres://postgres:yourpassword@localhost:5432/postgres
+DATABASE_URL=postgres://ghasis:ghasis@localhost:5432/ghasis
+SHADOW_DATABASE_URL=postgres://ghasis:ghasis@localhost:5432/ghasis_shadow
 ```
 
-### 3. Initialize Database
+### 4. Initialize Database
 
 ```bash
 yarn gm reset --erase
@@ -127,7 +152,7 @@ yarn gm reset --erase
 
 This will create the database with the ISO 28258 schema.
 
-### 4. Apply Manual Migrations (Optional)
+### 5. Apply Manual Migrations (Optional)
 
 ```bash
 # Spectral extension (optional, for spectral data)
@@ -136,7 +161,12 @@ psql -d ghasis -f migrations/manual/spectral_extension/spectral_extension.sql
 
 **Note:** Bridge functions are now included in ISO 28258 v1.9.
 
-### 5. Run ETL
+### 6. Install Python Dependencies and Run ETL
+
+```bash
+cd etl && uv sync && cd ..       # Install ETL Python deps
+cd api && uv sync && cd ..       # Install API Python deps
+```
 
 Two ETL scripts are available that produce **identical results**:
 
@@ -181,6 +211,7 @@ uv run python etl.py --delete-project \
 ```
 ghasis/
 ├── .gmrc                    # Graphile Migrate configuration
+├── .env                     # Database connection strings (not committed)
 ├── package.json             # Node.js dependencies
 ├── migrations/
 │   ├── setup/              # Initial schema files
@@ -190,14 +221,111 @@ ghasis/
 │   ├── current.sql         # Work-in-progress migration
 │   └── manual/             # SQL applied manually after migrations (optional)
 │       └── spectral_extension/ # Spectral data support (generic)
-└── etl/
-    ├── pyproject.toml      # Python project config (uv)
-    ├── uv.lock             # Locked dependencies
-    ├── config.json         # Data mapping configuration
-    ├── etl.py              # Standard ETL script (row-by-row)
-    ├── etl_bulk.py         # Bulk ETL script (batch inserts)
-    └── etl_utils/          # Utility functions
+├── api/                    # REST API (FastAPI)
+│   ├── pyproject.toml
+│   ├── app/
+│   │   ├── main.py         # App entrypoint, router registration, CORS
+│   │   ├── database.py     # asyncpg connection pool
+│   │   ├── models.py       # Pydantic response models
+│   │   └── routes/         # Endpoint handlers
+│   │       ├── sites.py
+│   │       ├── plots.py
+│   │       ├── specimens.py
+│   │       ├── results.py
+│   │       ├── properties.py
+│   │       ├── organisations.py
+│   │       ├── exports.py
+│   │       └── analysis.py
+│   ├── tests/              # Integration test suite
+│   │   ├── conftest.py     # Test fixtures (async client, DB pool)
+│   │   └── test_*.py       # Tests for each route module
+│   └── dashboard/          # Streamlit data dashboard
+│       └── app.py          # Interactive dashboard application
+├── etl/
+│   ├── pyproject.toml      # Python project config (uv)
+│   ├── uv.lock             # Locked dependencies
+│   ├── config.json         # Data mapping configuration
+│   ├── etl.py              # Standard ETL script (row-by-row)
+│   ├── etl_bulk.py         # Bulk ETL script (batch inserts)
+│   └── etl_utils/          # Utility functions
+└── db_dump/
+    └── dump_march_2026.backup  # Data snapshot
 ```
+
+## REST API
+
+The API provides read-only, paginated access to all soil data entities.
+
+```bash
+cd api && uv run ghasis-api    # Starts on 0.0.0.0:8000
+```
+
+### Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/` | API info and available endpoints |
+| GET | `/projects` | List projects (search, paginate) |
+| GET | `/projects/{id}` | Project detail with nested sites |
+| GET | `/sites` | List sites (filter by project, bbox, search) |
+| GET | `/sites/{id}` | Site detail with nested plots |
+| GET | `/plots` | List plots (filter by site, project, search) |
+| GET | `/plots/{id}` | Plot detail with specimens and profiles |
+| GET | `/specimens` | List specimens (filter by plot, site, search) |
+| GET | `/specimens/{id}` | Specimen detail with all results |
+| GET | `/results/phys-chem` | Phys-chem results (9 filterable dimensions) |
+| GET | `/properties/phys-chem` | Soil property definitions |
+| GET | `/properties/procedures` | Analytical procedure definitions |
+| GET | `/properties/units` | Unit of measure definitions |
+| GET | `/organisations` | Organisations/laboratories |
+| GET | `/organisations/individuals` | Individual contacts |
+| GET | `/exports/sites` | CSV export of sites |
+| GET | `/exports/results` | CSV export of results |
+| GET | `/exports/specimens` | CSV export of specimens |
+| GET | `/exports/plots` | CSV export of plots |
+| GET | `/exports/geojson` | GeoJSON export of all sites |
+| GET | `/analysis/stats` | Per-site statistical summary (mean, median, stddev, quartiles) |
+| GET | `/analysis/correlation` | Correlation between two properties with scatter data |
+| GET | `/analysis/descriptive` | Descriptive results at plot or specimen level |
+| GET | `/analysis/soil-types` | FAO/Ghana soil type distribution |
+
+### API Tests
+
+The test suite covers all endpoints against the live database:
+
+```bash
+cd api
+uv sync                    # Install test deps (pytest, httpx)
+uv run pytest tests/ -v    # Run all 62 integration tests
+```
+
+Tests validate response structure, filtering, pagination, search, 404 handling, and data integrity.
+
+
+## Dashboard
+
+An interactive Streamlit dashboard for exploring and visualizing the soil data.
+
+```bash
+cd api
+uv run streamlit run dashboard/app.py    # Starts on http://localhost:8501
+```
+
+The dashboard provides:
+
+- **Overview**: KPI summary cards and an interactive map of all sampling sites
+- **Explorer**: Browse and drill down through Projects, Sites, Plots, and Specimens
+- **Soil Analysis**: Select a soil property, filter by depth range, and view distribution charts, box plots, and site comparisons
+- **Advanced Analysis**:
+  - **Correlation**: Scatter plot with regression line and Pearson r between two soil properties
+  - **Multi-Property Comparison**: Grouped bar chart and normalized z-score trends across sites
+  - **Statistical Summary**: Per-site statistics with error bars, quartile box plots, and overall summary
+  - **Heatmap Map**: Sites colored by mean property value (blue→red gradient)
+  - **Soil Types**: Pie and bar chart of FAO/Ghana soil classification distribution
+- **Export**: Download sites, plots, specimens, and results as CSV or GeoJSON
+
+Requires the API to be running on `localhost:8000` (configurable in the sidebar).
+
 
 ## Database Management
 
@@ -216,6 +344,8 @@ yarn gm commit --message "description"
 
 - [Database Management](migrations.md) - Detailed graphile-migrate commands and options
 - [ETL Documentation](etl/README.md) - Details on running the ETL pipeline
+- [API Tests](api/tests/) - Integration test suite
+- [Dashboard](api/dashboard/) - Interactive data exploration app
 - [ISO 28258](https://github.com/ISRICWorldSoil/iso-28258) - Data model specification
 
 ## License

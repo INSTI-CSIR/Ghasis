@@ -85,22 +85,47 @@ Set environment variables `PGUSER`, `PGPASSWORD`, `PGHOST`, `PGPORT`, `PGDATABAS
 Create a `.env` file in the project root:
 
 ```bash
-ROOT_DATABASE_URL=postgres://user:password@localhost:5432/postgres
-DATABASE_URL=postgres://user:password@localhost:5432/ghasis
-SHADOW_DATABASE_URL=postgres://user:password@localhost:5432/ghasis_shadow
+ROOT_DATABASE_URL=postgres://postgres:password@localhost:5432/postgres
+DATABASE_URL=postgres://ghasis:ghasis@localhost:5432/ghasis
+SHADOW_DATABASE_URL=postgres://ghasis:ghasis@localhost:5432/ghasis_shadow
 ```
 
-### 2. Install Dependencies
+> **Note:** `ROOT_DATABASE_URL` is used by graphile-migrate to drop/recreate the database. It connects
+> via TCP (`localhost`), so the `postgres` user must have a password set and `pg_hba.conf` must allow
+> password authentication for `127.0.0.1/32`. If you see `password authentication failed for user "postgres"`,
+> run: `sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'yourpassword';"`
+
+### 2. Create Database User and Databases
+
+The `ghasis` database user requires **superuser** privileges to create extensions (PostGIS, pgcrypto)
+during schema initialization.
 
 ```bash
+sudo -u postgres psql -c "CREATE USER ghasis WITH PASSWORD 'ghasis' SUPERUSER CREATEDB;"
+sudo -u postgres psql -c "CREATE DATABASE ghasis OWNER ghasis;"
+sudo -u postgres psql -c "CREATE DATABASE ghasis_shadow OWNER ghasis;"
+```
+
+> **Important:** `SUPERUSER` is required because `yarn gm reset --erase` runs the setup SQL
+> (`migrations/setup/extensions.sql`) as the `DATABASE_URL` user, which creates PostGIS and pgcrypto
+> extensions. Without superuser, you will see: `permission denied to create extension "postgis"`.
+
+### 3. Install Dependencies
+
+```bash
+corepack enable                  # Enable yarn via corepack (one-time, required)
+
 # Node.js dependencies (zero-install, just ensures yarn is ready)
 yarn install
 
 # Python ETL dependencies
 cd etl && uv sync && cd ..
+
+# Python API dependencies
+cd api && uv sync && cd ..
 ```
 
-### 3. Initialize Database
+### 4. Initialize Database
 
 This creates the `ghasis` database, enables PostGIS and pgcrypto, and applies the full ISO 28258 schema.
 
@@ -108,17 +133,21 @@ This creates the `ghasis` database, enables PostGIS and pgcrypto, and applies th
 yarn gm reset --erase
 ```
 
-### 4. Restore Data Dump
+### 5. Restore Data Dump
 
-Load the pre-existing data snapshot:
+Load the pre-existing data snapshot. Use `-U ghasis -h 127.0.0.1` to connect via TCP with password
+authentication (running as `root` will fail with peer auth since there is no `root` PostgreSQL user):
 
 ```bash
-pg_restore --clean --if-exists --no-owner \
-  -d ghasis \
+PGPASSWORD=ghasis pg_restore --no-owner --no-privileges \
+  -U ghasis -h 127.0.0.1 -d ghasis \
   db_dump/dump_march_2026.backup
 ```
 
-### 5. Apply Manual Migrations (Optional)
+> **Note:** If the dump file was exported with `--clean`, you may see non-fatal errors about schemas
+> already existing. These can be ignored as long as the data rows are restored.
+
+### 6. Apply Manual Migrations (Optional)
 
 ```bash
 # Spectral data support
@@ -130,11 +159,18 @@ psql -d ghasis -f migrations/manual/spectral_extension/spectral_extension.sql
 ## Verify Installation
 
 ```bash
-# Check database connection
-psql -d ghasis -c "SELECT COUNT(*) FROM core.project;"
+# Check database connection (use TCP to match .env credentials)
+PGPASSWORD=ghasis psql -U ghasis -h 127.0.0.1 -d ghasis -c "SELECT COUNT(*) FROM core.project;"
 
 # Check schema version
-psql -d ghasis -c "SELECT * FROM graphile_migrate.migrations ORDER BY id DESC LIMIT 5;"
+PGPASSWORD=ghasis psql -U ghasis -h 127.0.0.1 -d ghasis \
+  -c "SELECT * FROM graphile_migrate.migrations ORDER BY id DESC LIMIT 5;"
+
+# Verify ETL Python deps
+cd etl && uv run python -c "import psycopg2; print('ETL OK')" && cd ..
+
+# Verify API Python deps
+cd api && uv run python -c "import fastapi; print('API OK')" && cd ..
 
 # Run ETL web UI
 cd etl && uv run etl-ui

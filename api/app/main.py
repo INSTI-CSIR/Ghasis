@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.database import get_pool, close_pool
-from app.routes import sites, plots, specimens, results, projects, properties, organisations, exports
+from app.routes import sites, plots, specimens, results, projects, properties, organisations, exports, analysis
 
 
 @asynccontextmanager
@@ -34,6 +34,7 @@ app.include_router(projects.router)
 app.include_router(properties.router)
 app.include_router(organisations.router)
 app.include_router(exports.router)
+app.include_router(analysis.router)
 
 
 @app.get("/")
@@ -55,5 +56,12 @@ async def root():
             "/organisations/individuals",
             "/exports/sites",
             "/exports/results",
+            "/exports/specimens",
+            "/exports/plots",
+            "/exports/geojson",
+            "/analysis/stats",
+            "/analysis/correlation",
+            "/analysis/descriptive",
+            "/analysis/soil-types",
         ],
     }

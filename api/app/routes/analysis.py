@@ -5,6 +5,78 @@ from app.database import fetch, fetchrow
 router = APIRouter(prefix="/analysis", tags=["Analysis"])
 
 
+@router.get("/fertility-sites")
+async def fertility_sites(
+    property_ids: list[int] = Query(..., description="Phys-chem property IDs to include"),
+    depth_min: int | None = None,
+    depth_max: int | None = None,
+    project_id: int | None = None,
+):
+    filters: list[str] = [
+        "o.property_phys_chem_id = ANY($1)",
+        "s.position IS NOT NULL",
+    ]
+    params: list = [property_ids]
+    idx = 2
+
+    if depth_min is not None:
+        filters.append(f"sp.upper_depth >= ${idx}")
+        params.append(depth_min)
+        idx += 1
+
+    if depth_max is not None:
+        filters.append(f"sp.lower_depth <= ${idx}")
+        params.append(depth_max)
+        idx += 1
+
+    if project_id is not None:
+        filters.append(
+            f"pl.site_id IN (SELECT sp2.site_id FROM core.site_project sp2 "
+            f"WHERE sp2.project_id = ${idx})"
+        )
+        params.append(project_id)
+        idx += 1
+
+    where = " WHERE " + " AND ".join(filters)
+
+    rows = await fetch(
+        f"""SELECT s.site_id,
+                   s.site_code,
+                   ST_X(s.position::geometry) AS longitude,
+                   ST_Y(s.position::geometry) AS latitude,
+                   o.property_phys_chem_id AS property_id,
+                   AVG(r.value)::float8 AS mean_value,
+                   COUNT(*)::int AS sample_count
+            FROM core.result_phys_chem_specimen r
+            JOIN core.observation_phys_chem_specimen o
+                ON r.observation_phys_chem_specimen_id = o.observation_phys_chem_specimen_id
+            JOIN core.specimen sp ON r.specimen_id = sp.specimen_id
+            JOIN core.plot pl ON sp.plot_id = pl.plot_id
+            JOIN core.site s ON pl.site_id = s.site_id
+            {where}
+            GROUP BY s.site_id,
+                     s.site_code,
+                     ST_X(s.position::geometry),
+                     ST_Y(s.position::geometry),
+                     o.property_phys_chem_id
+            ORDER BY s.site_id, o.property_phys_chem_id""",
+        *params,
+    )
+
+    return [
+        {
+            "site_id": r["site_id"],
+            "site_code": r["site_code"],
+            "longitude": r["longitude"],
+            "latitude": r["latitude"],
+            "property_id": r["property_id"],
+            "mean_value": r["mean_value"],
+            "sample_count": r["sample_count"],
+        }
+        for r in rows
+    ]
+
+
 @router.get("/stats")
 async def property_stats(
     property_id: int = Query(..., description="Phys-chem property ID"),

@@ -59,6 +59,7 @@ async def root():
             "/exports/specimens",
             "/exports/plots",
             "/exports/geojson",
+            "/analysis/fertility-sites",
             "/analysis/stats",
             "/analysis/correlation",
             "/analysis/descriptive",

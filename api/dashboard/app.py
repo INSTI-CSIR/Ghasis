@@ -1,5 +1,7 @@
-import httpx
 import json
+from pathlib import Path
+
+import httpx
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -8,12 +10,56 @@ from plotly.subplots import make_subplots
 import pydeck as pdk
 import streamlit as st
 
+st.set_page_config(
+    page_title="GhaSIS Fertility Atlas",
+    page_icon="🌱",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+GHANA_GEOJSON = Path(__file__).parent / "assets" / "ghana.geojson"
+GHANA_CENTER = {"latitude": 7.75, "longitude": -1.05, "zoom": 6.4}
+LIGHT_MAP_STYLE = pdk.map_styles.CARTO_LIGHT
+FERTILITY_COLORS = [
+    (253, 224, 199),
+    (255, 241, 184),
+    (217, 240, 194),
+    (168, 230, 207),
+    (103, 203, 119),
+    (36, 150, 121),
+]
+FERTILITY_HEX = ["#FDE0C7", "#FFF1B8", "#D9F0C2", "#A8E6CF", "#67CB77", "#249679"]
+FERTILITY_INDICATORS = {
+    62: ("Soil pH", "optimum"),
+    75: ("Organic matter", "high"),
+    71: ("Organic carbon", "high"),
+    72: ("Total nitrogen", "high"),
+    23: ("Available phosphorus", "high"),
+    27: ("Available potassium", "high"),
+    70: ("Base saturation", "high"),
+    69: ("Cation exchange capacity", "high"),
+    67: ("Exchangeable potassium", "high"),
+    64: ("Exchangeable calcium", "high"),
+}
+DEFAULT_INDICATORS = [62, 75, 71, 72, 23, 27, 70, 69]
+
+st.markdown(
+    """
+    <style>
+    .block-container {padding-top: 2rem; padding-bottom: 3rem;}
+    div[data-testid="stMetric"] {background: #FFFFFF; border: 1px solid #D7EBE3; border-radius: 14px; padding: 14px 18px; box-shadow: 0 2px 10px rgba(22,130,111,0.07);}
+    .stCaption {color: #4A7066;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 API_BASE = st.sidebar.text_input("API URL", value="http://localhost:8000", key="api_base")
 
 st.sidebar.divider()
 page = st.sidebar.radio(
     "Navigate",
-    ["Overview", "Explorer", "Soil Analysis", "Advanced Analysis", "Export"],
+    ["Fertility Map", "Overview", "Explorer", "Soil Analysis", "Advanced Analysis", "Export"],
     index=0,
 )
 
@@ -26,7 +72,7 @@ PAGE_SIZE = st.sidebar.select_slider(
 )
 
 
-def api_get(path: str, params: dict | None = None):
+def api_get(path: str, params: dict | list | None = None):
     try:
         r = httpx.get(f"{API_BASE}{path}", params=params, timeout=30)
         r.raise_for_status()
@@ -36,8 +82,205 @@ def api_get(path: str, params: dict | None = None):
         return None
 
 
+@st.cache_data(show_spinner=False)
+def load_ghana_geojson():
+    with open(GHANA_GEOJSON, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def ghana_boundary_layer():
+    return pdk.Layer(
+        "GeoJsonLayer",
+        data=load_ghana_geojson(),
+        stroked=True,
+        filled=True,
+        get_fill_color=[225, 245, 238, 40],
+        get_line_color=[22, 130, 111, 220],
+        line_width_min_pixels=2,
+        pickable=False,
+    )
+
+
+def fertility_color(value):
+    if pd.isna(value):
+        return [222, 230, 227, 160]
+    stops = np.array(FERTILITY_COLORS, dtype=float)
+    positions = np.linspace(0, 100, len(stops))
+    v = float(np.clip(value, 0, 100))
+    r, g, b = (int(np.interp(v, positions, stops[:, i])) for i in range(3))
+    return [r, g, b, 215]
+
+
+def site_label(row):
+    code = row.get("site_code")
+    if isinstance(code, str) and code.strip():
+        return code
+    return f"Site {row['site_id']}"
+
+
+def indicator_score(values, direction):
+    values = pd.to_numeric(values, errors="coerce").astype(float)
+    if direction == "optimum":
+        deviation = np.maximum(np.maximum(0, 6.0 - values), values - 7.0)
+        return (1 - np.minimum(deviation / 3.0, 1)).clip(0, 1)
+    std = values.std(ddof=0)
+    if not std or np.isnan(std):
+        return pd.Series(0.5, index=values.index)
+    z = ((values - values.mean()) / std).clip(-2.5, 2.5)
+    return ((z + 2.5) / 5).clip(0, 1)
+
+
+if page == "Fertility Map":
+    st.title("Ghana Fertility Atlas")
+    st.caption("Relative soil fertility from measured properties at each sampled location")
+
+    props_data = api_get("/properties/phys-chem", {"page_size": 1000})
+    prop_labels = {
+        item["property_phys_chem_id"]: item["label"]
+        for item in (props_data or {}).get("items", [])
+    }
+    options = [pid for pid in FERTILITY_INDICATORS if pid in prop_labels]
+    if not options:
+        options = list(FERTILITY_INDICATORS)
+
+    selected = st.multiselect(
+        "Fertility indicators",
+        options=options,
+        default=[pid for pid in DEFAULT_INDICATORS if pid in options],
+        format_func=lambda pid: prop_labels.get(pid, FERTILITY_INDICATORS[pid][0]),
+        key="fertility_indicators",
+    )
+    depth_range = st.slider("Sampling depth (cm)", 0, 200, (0, 30), key="fertility_depth")
+
+    if not selected:
+        st.info("Select at least one fertility indicator to build the map.")
+    else:
+        params = [("property_ids", pid) for pid in selected]
+        params.append(("depth_min", depth_range[0]))
+        params.append(("depth_max", depth_range[1]))
+        rows = api_get("/analysis/fertility-sites", params)
+
+        if rows:
+            raw = pd.DataFrame(rows)
+            meta = (
+                raw.groupby("site_id")
+                .agg(
+                    site_code=("site_code", "first"),
+                    latitude=("latitude", "first"),
+                    longitude=("longitude", "first"),
+                    sample_count=("sample_count", "sum"),
+                )
+                .reset_index()
+            )
+            values = raw.pivot_table(
+                index="site_id", columns="property_id", values="mean_value", aggfunc="mean"
+            )
+            wide = meta.merge(values, on="site_id", how="left")
+            wide = wide.dropna(subset=["latitude", "longitude"])
+
+            score_cols = []
+            for pid in selected:
+                if pid in wide.columns:
+                    label, direction = FERTILITY_INDICATORS[pid]
+                    score_col = f"score_{pid}"
+                    wide[score_col] = indicator_score(wide[pid], direction)
+                    score_cols.append(score_col)
+
+            if not score_cols or wide.empty:
+                st.info("No measurements with coordinates for the selected indicators.")
+            else:
+                wide["fertility_index"] = (
+                    wide[score_cols].mean(axis=1, skipna=True) * 100
+                ).round(1)
+                wide["indicator_count"] = wide[score_cols].notna().sum(axis=1)
+                wide["color"] = wide["fertility_index"].apply(fertility_color)
+                wide["label"] = wide.apply(site_label, axis=1)
+                wide["samples"] = wide["sample_count"].astype(int)
+                map_df = wide[[
+                    "longitude",
+                    "latitude",
+                    "color",
+                    "label",
+                    "fertility_index",
+                    "indicator_count",
+                    "samples",
+                ]]
+
+                k1, k2, k3, k4 = st.columns(4)
+                k1.metric("Mapped sites", len(wide))
+                k2.metric("Mean index", f"{wide['fertility_index'].mean():.1f}")
+                k3.metric("High potential sites", int((wide["fertility_index"] >= 66).sum()))
+                k4.metric("Measurements", int(wide["sample_count"].sum()))
+
+                st.subheader("Country fertility map")
+                st.pydeck_chart(
+                    pdk.Deck(
+                        map_style=LIGHT_MAP_STYLE,
+                        initial_view_state=pdk.ViewState(**GHANA_CENTER),
+                        layers=[
+                            ghana_boundary_layer(),
+                            pdk.Layer(
+                                "ScatterplotLayer",
+                                data=map_df,
+                                get_position=["longitude", "latitude"],
+                                get_radius=9000,
+                                radius_min_pixels=7,
+                                radius_max_pixels=26,
+                                get_fill_color="color",
+                                get_line_color=[255, 255, 255, 235],
+                                stroked=True,
+                                line_width_min_pixels=1,
+                                pickable=True,
+                                auto_highlight=True,
+                            ),
+                        ],
+                        tooltip={
+                            "text": (
+                                "{label}\nFertility index: {fertility_index:.1f}"
+                                "\nIndicators: {indicator_count}\nSamples: {samples}"
+                            )
+                        },
+                    ),
+                    use_container_width=True,
+                )
+                swatches = "".join(
+                    f"<span style='display:inline-block;width:46px;height:14px;border-radius:7px;background:{c};margin-right:2px;'></span>"
+                    for c in FERTILITY_HEX
+                )
+                st.markdown(
+                    f"<div style='display:flex;align-items:center;gap:8px;color:#4A7066;font-size:13px;'>"
+                    f"<strong>Lower</strong>{swatches}<strong>Higher</strong></div>",
+                    unsafe_allow_html=True,
+                )
+                st.caption(
+                    "The index is a relative score (0-100) from the selected properties, "
+                    "normalised across mapped sites. It is not an agronomic fertility classification. "
+                    "Boundary: Natural Earth (public domain)."
+                )
+
+                with st.expander("Site fertility table"):
+                    display = pd.DataFrame(
+                        {
+                            "Site": wide["label"],
+                            "Fertility index": wide["fertility_index"],
+                            "Indicators": wide["indicator_count"],
+                            "Samples": wide["samples"],
+                        }
+                    )
+                    for pid in selected:
+                        if pid in wide.columns:
+                            display[FERTILITY_INDICATORS[pid][0]] = wide[pid].round(2)
+                    st.dataframe(
+                        display.sort_values("Fertility index", ascending=False),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+        else:
+            st.info("No fertility results available for this selection.")
+
+
 # ── Overview ──────────────────────────────────────────────────────────────────
-if page == "Overview":
+elif page == "Overview":
     st.title("GhaSIS Dashboard")
     st.caption("Ghana Soil Information System")
 
@@ -63,26 +306,25 @@ if page == "Overview":
     if sites_data and sites_data["items"]:
         df = pd.DataFrame(sites_data["items"])
         df = df.dropna(subset=["latitude", "longitude"])
-        df["label"] = df.apply(
-            lambda r: r["site_code"] if r.get("site_code") else f"Site {r['site_id']}", axis=1
-        )
-
-        midpoint = [df["latitude"].mean(), df["longitude"].mean()]
+        df["label"] = df.apply(site_label, axis=1)
 
         st.pydeck_chart(
             pdk.Deck(
-                initial_view_state=pdk.ViewState(
-                    latitude=midpoint[0],
-                    longitude=midpoint[1],
-                    zoom=8,
-                ),
+                map_style=LIGHT_MAP_STYLE,
+                initial_view_state=pdk.ViewState(**GHANA_CENTER),
                 layers=[
+                    ghana_boundary_layer(),
                     pdk.Layer(
                         "ScatterplotLayer",
                         data=df,
                         get_position=["longitude", "latitude"],
-                        get_radius=200,
-                        get_fill_color=[30, 144, 255, 180],
+                        get_radius=700,
+                        radius_min_pixels=5,
+                        radius_max_pixels=16,
+                        get_fill_color=[22, 160, 130, 190],
+                        get_line_color=[255, 255, 255, 230],
+                        stroked=True,
+                        line_width_min_pixels=1,
                         pickable=True,
                         auto_highlight=True,
                     ),
@@ -535,73 +777,64 @@ elif page == "Advanced Analysis":
             depth_range = st.slider("Depth range (cm)", 0, 200, (0, 50), key="heat_depth")
 
         if heat_prop:
-            sites_data = api_get("/sites", {"page_size": PAGE_SIZE})
-            results_data = api_get("/results/phys-chem", {
-                "property_id": prop_map[heat_prop],
-                "depth_min": depth_range[0],
-                "depth_max": depth_range[1],
-                "page_size": PAGE_SIZE,
-            })
+            rows = api_get("/analysis/fertility-sites", [
+                ("property_ids", prop_map[heat_prop]),
+                ("depth_min", depth_range[0]),
+                ("depth_max", depth_range[1]),
+            ])
 
-            if sites_data and sites_data["items"] and results_data and results_data["items"]:
-                sites_df = pd.DataFrame(sites_data["items"])
-                results_df = pd.DataFrame(results_data["items"])
+            if rows:
+                heat_df = pd.DataFrame(rows).dropna(
+                    subset=["latitude", "longitude", "mean_value"]
+                )
 
-                if "site_id" in results_df.columns:
-                    site_means = results_df.groupby("site_id")["value"].mean().reset_index()
-                    site_means.columns = ["site_id", "mean_value"]
-                    merged = sites_df.merge(site_means, on="site_id", how="inner")
-                    merged = merged.dropna(subset=["latitude", "longitude"])
+                if not heat_df.empty:
+                    v_min = heat_df["mean_value"].min()
+                    v_max = heat_df["mean_value"].max()
+                    v_range = v_max - v_min if v_max != v_min else 1
+                    heat_df["normalized"] = (
+                        (heat_df["mean_value"] - v_min) / v_range * 100
+                    )
+                    heat_df["color"] = heat_df["normalized"].apply(fertility_color)
+                    heat_df["label"] = heat_df.apply(site_label, axis=1)
+                    heat_df = heat_df[[
+                        "longitude",
+                        "latitude",
+                        "label",
+                        "mean_value",
+                        "color",
+                    ]]
 
-                    if not merged.empty:
-                        v_min = merged["mean_value"].min()
-                        v_max = merged["mean_value"].max()
-                        v_range = v_max - v_min if v_max != v_min else 1
-
-                        def value_to_color(v):
-                            t = (v - v_min) / v_range
-                            r = int(255 * t)
-                            b = int(255 * (1 - t))
-                            return [r, 50, b, 200]
-
-                        merged["color"] = merged["mean_value"].apply(value_to_color)
-                        merged["label"] = merged.apply(
-                            lambda r: r["site_code"] if r.get("site_code") else f"Site {r['site_id']}", axis=1
-                        )
-                        midpoint = [merged["latitude"].mean(), merged["longitude"].mean()]
-
-                        layer = pdk.Layer(
-                            "ScatterplotLayer",
-                            data=merged,
-                            get_position=["longitude", "latitude"],
-                            get_radius=300,
-                            get_fill_color="color",
-                            pickable=True,
-                            auto_highlight=True,
-                        )
-
-                        tooltip = {
-                            "text": "{label}\nMean: {mean_value:.2f}",
-                        }
-
-                        st.pydeck_chart(
-                            pdk.Deck(
-                                initial_view_state=pdk.ViewState(
-                                    latitude=midpoint[0],
-                                    longitude=midpoint[1],
-                                    zoom=8,
+                    st.pydeck_chart(
+                        pdk.Deck(
+                            map_style=LIGHT_MAP_STYLE,
+                            initial_view_state=pdk.ViewState(**GHANA_CENTER),
+                            layers=[
+                                ghana_boundary_layer(),
+                                pdk.Layer(
+                                    "ScatterplotLayer",
+                                    data=heat_df,
+                                    get_position=["longitude", "latitude"],
+                                    get_radius=8000,
+                                    radius_min_pixels=6,
+                                    radius_max_pixels=22,
+                                    get_fill_color="color",
+                                    get_line_color=[255, 255, 255, 230],
+                                    stroked=True,
+                                    line_width_min_pixels=1,
+                                    pickable=True,
+                                    auto_highlight=True,
                                 ),
-                                layers=[layer],
-                                tooltip=tooltip,
-                            ),
-                            use_container_width=True,
-                        )
-
-                        st.caption(f"Color scale: blue ({v_min:.2f}) → red ({v_max:.2f})")
-                    else:
-                        st.info("No sites with coordinates and matching results")
+                            ],
+                            tooltip={"text": "{label}\nMean: {mean_value:.2f}"},
+                        ),
+                        use_container_width=True,
+                    )
+                    st.caption(
+                        f"Light scale: lower ({v_min:.2f}) → higher ({v_max:.2f})"
+                    )
                 else:
-                    st.info("Results don't have site codes — fetching specimen details...")
+                    st.info("No sites with coordinates and matching results")
             else:
                 st.info("No data available for this selection")
 

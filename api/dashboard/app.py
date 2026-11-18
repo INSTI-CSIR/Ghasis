@@ -18,6 +18,7 @@ st.set_page_config(
 )
 
 GHANA_GEOJSON = Path(__file__).parent / "assets" / "ghana.geojson"
+GHANA_REGIONS_GEOJSON = Path(__file__).parent / "assets" / "ghana_regions.geojson"
 GHANA_CENTER = {"latitude": 7.75, "longitude": -1.05, "zoom": 6.4}
 LIGHT_MAP_STYLE = pdk.map_styles.CARTO_LIGHT
 FERTILITY_COLORS = [
@@ -88,6 +89,49 @@ def load_ghana_geojson():
         return json.load(f)
 
 
+@st.cache_data(show_spinner=False)
+def load_ghana_regions():
+    with open(GHANA_REGIONS_GEOJSON, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def point_in_ring(x, y, ring):
+    inside = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i]
+        xj, yj = ring[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def region_for_point(lon, lat, regions):
+    best_name = "Ghana"
+    best_distance = None
+    for feature in regions:
+        geometry = feature["geometry"]
+        polygons = (
+            [geometry["coordinates"]]
+            if geometry["type"] == "Polygon"
+            else geometry["coordinates"]
+        )
+        for polygon in polygons:
+            rings = polygon
+            if rings and point_in_ring(lon, lat, rings[0]):
+                return feature["properties"]["name"]
+            outer = rings[0] if rings else []
+            if outer:
+                cx = sum(p[0] for p in outer) / len(outer)
+                cy = sum(p[1] for p in outer) / len(outer)
+                distance = (cx - lon) ** 2 + (cy - lat) ** 2
+                if best_distance is None or distance < best_distance:
+                    best_distance = distance
+                    best_name = feature["properties"]["name"]
+    return best_name
+
+
 def ghana_boundary_layer():
     return pdk.Layer(
         "GeoJsonLayer",
@@ -97,6 +141,18 @@ def ghana_boundary_layer():
         get_fill_color=[225, 245, 238, 40],
         get_line_color=[22, 130, 111, 220],
         line_width_min_pixels=2,
+        pickable=False,
+    )
+
+
+def ghana_regions_layer():
+    return pdk.Layer(
+        "GeoJsonLayer",
+        data=load_ghana_regions(),
+        stroked=True,
+        filled=False,
+        get_line_color=[82, 158, 142, 150],
+        line_width_min_pixels=1,
         pickable=False,
     )
 
@@ -128,6 +184,20 @@ def indicator_score(values, direction):
         return pd.Series(0.5, index=values.index)
     z = ((values - values.mean()) / std).clip(-2.5, 2.5)
     return ((z + 2.5) / 5).clip(0, 1)
+
+
+def fertility_popup(row, indicators):
+    lines = [
+        row["label"],
+        row["region"],
+        f"Fertility index: {row['fertility_index']:.1f} / 100",
+        f"Location: {row['latitude']:.5f}, {row['longitude']:.5f}",
+    ]
+    for pid in indicators:
+        if pid in row.index and pd.notna(row[pid]):
+            lines.append(f"{FERTILITY_INDICATORS[pid][0]}: {row[pid]:.2f}")
+    lines.append(f"Samples: {int(row['samples'])}")
+    return "\n".join(lines)
 
 
 if page == "Fertility Map":
@@ -196,85 +266,100 @@ if page == "Fertility Map":
                 wide["color"] = wide["fertility_index"].apply(fertility_color)
                 wide["label"] = wide.apply(site_label, axis=1)
                 wide["samples"] = wide["sample_count"].astype(int)
-                map_df = wide[[
-                    "longitude",
-                    "latitude",
-                    "color",
-                    "label",
-                    "fertility_index",
-                    "indicator_count",
-                    "samples",
-                ]]
+                regions = load_ghana_regions()["features"]
+                wide["region"] = [
+                    region_for_point(lon, lat, regions)
+                    for lon, lat in zip(wide["longitude"], wide["latitude"])
+                ]
+                region_options = ["All regions"] + sorted(wide["region"].unique())
+                region_filter = st.selectbox("Region", region_options, key="fertility_region")
+                if region_filter != "All regions":
+                    wide = wide[wide["region"] == region_filter]
 
-                k1, k2, k3, k4 = st.columns(4)
-                k1.metric("Mapped sites", len(wide))
-                k2.metric("Mean index", f"{wide['fertility_index'].mean():.1f}")
-                k3.metric("High potential sites", int((wide["fertility_index"] >= 66).sum()))
-                k4.metric("Measurements", int(wide["sample_count"].sum()))
-
-                st.subheader("Country fertility map")
-                st.pydeck_chart(
-                    pdk.Deck(
-                        map_style=LIGHT_MAP_STYLE,
-                        initial_view_state=pdk.ViewState(**GHANA_CENTER),
-                        layers=[
-                            ghana_boundary_layer(),
-                            pdk.Layer(
-                                "ScatterplotLayer",
-                                data=map_df,
-                                get_position=["longitude", "latitude"],
-                                get_radius=9000,
-                                radius_min_pixels=7,
-                                radius_max_pixels=26,
-                                get_fill_color="color",
-                                get_line_color=[255, 255, 255, 235],
-                                stroked=True,
-                                line_width_min_pixels=1,
-                                pickable=True,
-                                auto_highlight=True,
-                            ),
-                        ],
-                        tooltip={
-                            "text": (
-                                "{label}\nFertility index: {fertility_index:.1f}"
-                                "\nIndicators: {indicator_count}\nSamples: {samples}"
-                            )
-                        },
-                    ),
-                    use_container_width=True,
-                )
-                swatches = "".join(
-                    f"<span style='display:inline-block;width:46px;height:14px;border-radius:7px;background:{c};margin-right:2px;'></span>"
-                    for c in FERTILITY_HEX
-                )
-                st.markdown(
-                    f"<div style='display:flex;align-items:center;gap:8px;color:#4A7066;font-size:13px;'>"
-                    f"<strong>Lower</strong>{swatches}<strong>Higher</strong></div>",
-                    unsafe_allow_html=True,
-                )
-                st.caption(
-                    "The index is a relative score (0-100) from the selected properties, "
-                    "normalised across mapped sites. It is not an agronomic fertility classification. "
-                    "Boundary: Natural Earth (public domain)."
-                )
-
-                with st.expander("Site fertility table"):
-                    display = pd.DataFrame(
-                        {
-                            "Site": wide["label"],
-                            "Fertility index": wide["fertility_index"],
-                            "Indicators": wide["indicator_count"],
-                            "Samples": wide["samples"],
-                        }
+                if wide.empty:
+                    st.info("No mapped sites in this region.")
+                else:
+                    wide["popup"] = wide.apply(
+                        lambda row: fertility_popup(row, selected), axis=1
                     )
-                    for pid in selected:
-                        if pid in wide.columns:
-                            display[FERTILITY_INDICATORS[pid][0]] = wide[pid].round(2)
-                    st.dataframe(
-                        display.sort_values("Fertility index", ascending=False),
+                    map_df = wide[[
+                        "longitude",
+                        "latitude",
+                        "color",
+                        "label",
+                        "region",
+                        "popup",
+                    ]]
+
+                    k1, k2, k3, k4 = st.columns(4)
+                    k1.metric("Mapped sites", len(wide))
+                    k2.metric("Mean index", f"{wide['fertility_index'].mean():.1f}")
+                    k3.metric("High potential sites", int((wide["fertility_index"] >= 66).sum()))
+                    k4.metric("Measurements", int(wide["sample_count"].sum()))
+
+                    st.subheader("Country fertility map")
+                    st.pydeck_chart(
+                        pdk.Deck(
+                            map_style=LIGHT_MAP_STYLE,
+                            initial_view_state=pdk.ViewState(**GHANA_CENTER),
+                            layers=[
+                                ghana_boundary_layer(),
+                                ghana_regions_layer(),
+                                pdk.Layer(
+                                    "ScatterplotLayer",
+                                    data=map_df,
+                                    get_position=["longitude", "latitude"],
+                                    get_radius=9000,
+                                    radius_min_pixels=7,
+                                    radius_max_pixels=26,
+                                    get_fill_color="color",
+                                    get_line_color=[255, 255, 255, 235],
+                                    stroked=True,
+                                    line_width_min_pixels=1,
+                                    pickable=True,
+                                    auto_highlight=True,
+                                ),
+                            ],
+                            tooltip={"text": "{popup}"},
+                        ),
                         use_container_width=True,
-                        hide_index=True,
                     )
+                    swatches = "".join(
+                        f"<span style='display:inline-block;width:46px;height:14px;border-radius:7px;background:{c};margin-right:2px;'></span>"
+                        for c in FERTILITY_HEX
+                    )
+                    st.markdown(
+                        f"<div style='display:flex;align-items:center;gap:8px;color:#4A7066;font-size:13px;'>"
+                        f"<strong>Lower</strong>{swatches}<strong>Higher</strong></div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.caption(
+                        "The index is a relative score (0-100) from the selected properties, "
+                        "normalised across mapped sites. It is not an agronomic fertility classification. "
+                        "Country boundary: Natural Earth (public domain). Regions: geoBoundaries / "
+                        "OpenStreetMap (CC BY-SA 2.0)."
+                    )
+
+                    with st.expander("Site fertility table"):
+                        display = pd.DataFrame(
+                            {
+                                "Site": wide["label"],
+                                "Region": wide["region"],
+                                "Fertility index": wide["fertility_index"],
+                                "Indicators": wide["indicator_count"],
+                                "Samples": wide["samples"],
+                                "Latitude": wide["latitude"].round(5),
+                                "Longitude": wide["longitude"].round(5),
+                            }
+                        )
+                        for pid in selected:
+                            if pid in wide.columns:
+                                display[FERTILITY_INDICATORS[pid][0]] = wide[pid].round(2)
+                        st.dataframe(
+                            display.sort_values("Fertility index", ascending=False),
+                            use_container_width=True,
+                            hide_index=True,
+                        )
         else:
             st.info("No fertility results available for this selection.")
 
@@ -314,6 +399,7 @@ elif page == "Overview":
                 initial_view_state=pdk.ViewState(**GHANA_CENTER),
                 layers=[
                     ghana_boundary_layer(),
+                    ghana_regions_layer(),
                     pdk.Layer(
                         "ScatterplotLayer",
                         data=df,
@@ -797,11 +883,25 @@ elif page == "Advanced Analysis":
                     )
                     heat_df["color"] = heat_df["normalized"].apply(fertility_color)
                     heat_df["label"] = heat_df.apply(site_label, axis=1)
+                    regions = load_ghana_regions()["features"]
+                    heat_df["region"] = [
+                        region_for_point(lon, lat, regions)
+                        for lon, lat in zip(heat_df["longitude"], heat_df["latitude"])
+                    ]
+                    heat_df["popup"] = heat_df.apply(
+                        lambda row: (
+                            f"{row['label']}\n{row['region']}\n"
+                            f"Mean: {row['mean_value']:.2f}\n"
+                            f"Location: {row['latitude']:.5f}, {row['longitude']:.5f}"
+                        ),
+                        axis=1,
+                    )
                     heat_df = heat_df[[
                         "longitude",
                         "latitude",
                         "label",
-                        "mean_value",
+                        "region",
+                        "popup",
                         "color",
                     ]]
 
@@ -811,6 +911,7 @@ elif page == "Advanced Analysis":
                             initial_view_state=pdk.ViewState(**GHANA_CENTER),
                             layers=[
                                 ghana_boundary_layer(),
+                                ghana_regions_layer(),
                                 pdk.Layer(
                                     "ScatterplotLayer",
                                     data=heat_df,
@@ -826,7 +927,7 @@ elif page == "Advanced Analysis":
                                     auto_highlight=True,
                                 ),
                             ],
-                            tooltip={"text": "{label}\nMean: {mean_value:.2f}"},
+                            tooltip={"text": "{popup}"},
                         ),
                         use_container_width=True,
                     )

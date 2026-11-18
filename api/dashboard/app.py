@@ -186,6 +186,17 @@ def indicator_score(values, direction):
     return ((z + 2.5) / 5).clip(0, 1)
 
 
+def kpi_card(label, value, background, border, accent):
+    return (
+        f"<div style='background:{background};border:1px solid {border};border-radius:16px;"
+        f"padding:16px 18px;box-shadow:0 3px 12px rgba(22,130,111,0.08);'>"
+        f"<div style='font-size:12px;letter-spacing:0.06em;text-transform:uppercase;"
+        f"color:#4A7066;font-weight:700;'>{label}</div>"
+        f"<div style='font-size:30px;font-weight:800;color:{accent};margin-top:6px;'>{value}</div>"
+        f"</div>"
+    )
+
+
 def fertility_popup(row, indicators):
     lines = [
         row["label"],
@@ -292,10 +303,50 @@ if page == "Fertility Map":
                     ]]
 
                     k1, k2, k3, k4 = st.columns(4)
-                    k1.metric("Mapped sites", len(wide))
-                    k2.metric("Mean index", f"{wide['fertility_index'].mean():.1f}")
-                    k3.metric("High potential sites", int((wide["fertility_index"] >= 66).sum()))
-                    k4.metric("Measurements", int(wide["sample_count"].sum()))
+                    with k1:
+                        st.markdown(
+                            kpi_card(
+                                "Mapped sites",
+                                len(wide),
+                                "#E4F7F1",
+                                "#BFE6D9",
+                                "#16826F",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                    with k2:
+                        st.markdown(
+                            kpi_card(
+                                "Mean index",
+                                f"{wide['fertility_index'].mean():.1f}",
+                                "#FFF3D6",
+                                "#F3DDA6",
+                                "#A96A0B",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                    with k3:
+                        st.markdown(
+                            kpi_card(
+                                "High potential sites",
+                                int((wide["fertility_index"] >= 66).sum()),
+                                "#E8F7D8",
+                                "#CFEBB4",
+                                "#4A8527",
+                            ),
+                            unsafe_allow_html=True,
+                        )
+                    with k4:
+                        st.markdown(
+                            kpi_card(
+                                "Measurements",
+                                int(wide["sample_count"].sum()),
+                                "#E6F1FF",
+                                "#C6DFF7",
+                                "#2B6FA8",
+                            ),
+                            unsafe_allow_html=True,
+                        )
 
                     st.subheader("Country fertility map")
                     st.pydeck_chart(

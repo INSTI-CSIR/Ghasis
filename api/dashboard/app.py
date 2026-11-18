@@ -43,6 +43,22 @@ FERTILITY_INDICATORS = {
     64: ("Exchangeable calcium", "high"),
 }
 DEFAULT_INDICATORS = [62, 75, 71, 72, 23, 27, 70, 69]
+PH_PROPERTY_ID = 62
+PH_STOPS = [
+    (4.0, (247, 183, 163)),
+    (5.5, (253, 216, 161)),
+    (6.5, (191, 232, 201)),
+    (7.5, (169, 216, 240)),
+    (8.5, (201, 184, 234)),
+    (10.0, (177, 156, 214)),
+]
+PH_LEGEND = [
+    ("#F7B7A3", "<5.5 acidic"),
+    ("#FDD8A1", "5.5-6.5"),
+    ("#BFE8C9", "6.5-7.5"),
+    ("#A9D8F0", "7.5-8.5"),
+    ("#C9B8EA", ">8.5 alkaline"),
+]
 
 st.markdown(
     """
@@ -60,7 +76,7 @@ API_BASE = st.sidebar.text_input("API URL", value="http://localhost:8000", key="
 st.sidebar.divider()
 page = st.sidebar.radio(
     "Navigate",
-    ["Fertility Map", "Overview", "Explorer", "Soil Analysis", "Advanced Analysis", "Export"],
+    ["Fertility Map", "pH Map", "Overview", "Explorer", "Soil Analysis", "Advanced Analysis", "Export"],
     index=0,
 )
 
@@ -165,6 +181,31 @@ def fertility_color(value):
     v = float(np.clip(value, 0, 100))
     r, g, b = (int(np.interp(v, positions, stops[:, i])) for i in range(3))
     return [r, g, b, 215]
+
+
+def ph_color(value):
+    if pd.isna(value):
+        return [235, 238, 237, 170]
+    stops = np.array([[p, *c] for p, c in PH_STOPS], dtype=float)
+    positions = stops[:, 0]
+    colors = stops[:, 1:]
+    v = float(np.clip(value, positions[0], positions[-1]))
+    r, g, b = (int(np.interp(v, positions, colors[:, i])) for i in range(3))
+    return [r, g, b, 215]
+
+
+def ph_class(value):
+    if pd.isna(value):
+        return "No data"
+    if value < 5.5:
+        return "Strongly acidic"
+    if value < 6.5:
+        return "Moderately acidic"
+    if value <= 7.5:
+        return "Near neutral"
+    if value <= 8.5:
+        return "Mildly alkaline"
+    return "Alkaline"
 
 
 def site_label(row):
@@ -413,6 +454,190 @@ if page == "Fertility Map":
                         )
         else:
             st.info("No fertility results available for this selection.")
+
+
+if page == "pH Map":
+    st.title("Ghana Soil pH Map")
+    st.caption("Regional pH choropleth with every sampled location overlayed")
+
+    ph_depth = st.slider("Sampling depth (cm)", 0, 200, (0, 30), key="ph_depth")
+    rows = api_get("/analysis/fertility-sites", [
+        ("property_ids", PH_PROPERTY_ID),
+        ("depth_min", ph_depth[0]),
+        ("depth_max", ph_depth[1]),
+    ])
+
+    if not rows:
+        st.info("No pH results available for this depth range.")
+    else:
+        ph_df = pd.DataFrame(rows).dropna(
+            subset=["latitude", "longitude", "mean_value"]
+        )
+        if ph_df.empty:
+            st.info("No pH sites with coordinates for this depth range.")
+        else:
+            regions = load_ghana_regions()
+            ph_df["region"] = [
+                region_for_point(lon, lat, regions["features"])
+                for lon, lat in zip(ph_df["longitude"], ph_df["latitude"])
+            ]
+            ph_df["label"] = ph_df.apply(site_label, axis=1)
+            ph_df["ph_class"] = ph_df["mean_value"].apply(ph_class)
+            ph_df["color"] = ph_df["mean_value"].apply(ph_color)
+            ph_df["tooltip"] = ph_df.apply(
+                lambda row: (
+                    f"{row['label']}\n{row['region']}\n"
+                    f"pH: {row['mean_value']:.2f} ({row['ph_class']})\n"
+                    f"Location: {row['latitude']:.5f}, {row['longitude']:.5f}"
+                ),
+                axis=1,
+            )
+            map_df = ph_df[[
+                "longitude",
+                "latitude",
+                "color",
+                "tooltip",
+            ]]
+
+            choropleth = {"type": "FeatureCollection", "features": []}
+            region_summary = []
+            for feature in regions["features"]:
+                name = feature["properties"]["name"]
+                subset = ph_df[ph_df["region"] == name]
+                mean_ph = subset["mean_value"].mean() if not subset.empty else np.nan
+                count = int(len(subset))
+                choropleth["features"].append({
+                    "type": "Feature",
+                    "properties": {
+                        "region": name,
+                        "mean_ph": None if pd.isna(mean_ph) else round(float(mean_ph), 2),
+                        "site_count": count,
+                        "ph_class": ph_class(mean_ph),
+                        "color": ph_color(mean_ph),
+                        "tooltip": (
+                            f"{name}\nMean pH: {mean_ph:.2f}\n"
+                            f"Class: {ph_class(mean_ph)}\nSites: {count}"
+                        ) if pd.notna(mean_ph) else f"{name}\nNo pH data",
+                    },
+                    "geometry": feature["geometry"],
+                })
+                region_summary.append({
+                    "Region": name,
+                    "Mean pH": None if pd.isna(mean_ph) else round(float(mean_ph), 2),
+                    "Class": ph_class(mean_ph),
+                    "Sites": count,
+                })
+
+            k1, k2, k3, k4 = st.columns(4)
+            with k1:
+                st.markdown(
+                    kpi_card("Sites sampled", len(ph_df), "#E4F7F1", "#BFE6D9", "#16826F"),
+                    unsafe_allow_html=True,
+                )
+            with k2:
+                st.markdown(
+                    kpi_card(
+                        "Mean pH",
+                        f"{ph_df['mean_value'].mean():.2f}",
+                        "#FFF3D6",
+                        "#F3DDA6",
+                        "#A96A0B",
+                    ),
+                    unsafe_allow_html=True,
+                )
+            with k3:
+                near_neutral = int(ph_df["mean_value"].between(6.5, 7.5).sum())
+                st.markdown(
+                    kpi_card(
+                        "Near-neutral sites",
+                        near_neutral,
+                        "#E8F7D8",
+                        "#CFEBB4",
+                        "#4A8527",
+                    ),
+                    unsafe_allow_html=True,
+                )
+            with k4:
+                covered = sum(1 for row in region_summary if row["Sites"] > 0)
+                st.markdown(
+                    kpi_card("Regions covered", covered, "#E6F1FF", "#C6DFF7", "#2B6FA8"),
+                    unsafe_allow_html=True,
+                )
+
+            st.subheader("Regional pH choropleth")
+            st.pydeck_chart(
+                pdk.Deck(
+                    map_style=LIGHT_MAP_STYLE,
+                    initial_view_state=pdk.ViewState(**GHANA_CENTER),
+                    layers=[
+                        pdk.Layer(
+                            "GeoJsonLayer",
+                            data=choropleth,
+                            filled=True,
+                            stroked=True,
+                            get_fill_color="properties.color",
+                            get_line_color=[255, 255, 255, 235],
+                            line_width_min_pixels=1,
+                            pickable=True,
+                            auto_highlight=True,
+                        ),
+                        pdk.Layer(
+                            "ScatterplotLayer",
+                            data=map_df,
+                            get_position=["longitude", "latitude"],
+                            get_radius=6500,
+                            radius_min_pixels=5,
+                            radius_max_pixels=18,
+                            get_fill_color="color",
+                            get_line_color=[255, 255, 255, 240],
+                            stroked=True,
+                            line_width_min_pixels=1,
+                            pickable=True,
+                            auto_highlight=True,
+                        ),
+                    ],
+                    tooltip={"text": "{tooltip}"},
+                ),
+                use_container_width=True,
+            )
+            legend_items = "".join(
+                f"<div style='display:flex;align-items:center;gap:6px;margin-right:16px;"
+                f"font-size:12px;color:#4A7066;'>"
+                f"<span style='display:inline-block;width:28px;height:12px;border-radius:6px;background:{colour};'></span>"
+                f"{label}</div>"
+                for colour, label in PH_LEGEND
+            )
+            st.markdown(
+                f"<div style='display:flex;flex-wrap:wrap;align-items:center;gap:8px;'>"
+                f"{legend_items}</div>",
+                unsafe_allow_html=True,
+            )
+            st.caption(
+                "Regions are shaded by mean sampled pH and markers show individual sites. "
+                "Regions: geoBoundaries / OpenStreetMap (CC BY-SA 2.0)."
+            )
+
+            st.subheader("Mean pH by region")
+            st.dataframe(
+                pd.DataFrame(region_summary).sort_values("Mean pH", na_position="last"),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            with st.expander("Site pH readings"):
+                site_table = pd.DataFrame({
+                    "Site": ph_df["label"],
+                    "Region": ph_df["region"],
+                    "pH": ph_df["mean_value"].round(2),
+                    "Class": ph_df["ph_class"],
+                    "Latitude": ph_df["latitude"].round(5),
+                    "Longitude": ph_df["longitude"].round(5),
+                })
+                st.dataframe(
+                    site_table.sort_values("pH"),
+                    use_container_width=True,
+                    hide_index=True,
+                )
 
 
 # ── Overview ──────────────────────────────────────────────────────────────────

@@ -64,7 +64,8 @@ st.markdown(
     """
     <style>
     .block-container {padding-top: 2rem; padding-bottom: 3rem;}
-    div[data-testid="stMetric"] {background: #FFFFFF; border: 1px solid #D7EBE3; border-radius: 14px; padding: 14px 18px; box-shadow: 0 2px 10px rgba(22,130,111,0.07);}
+    div[data-testid="stMetric"] {background: #E4F7F1; border: 1px solid #A8D8C8; border-radius: 14px; padding: 14px 18px; box-shadow: 0 2px 10px rgba(22,130,111,0.12);}
+    div[data-testid="stMetricLabel"], div[data-testid="stMetricValue"] {color: #173B34;}
     .stCaption {color: #4A7066;}
     </style>
     """,
@@ -76,7 +77,7 @@ API_BASE = st.sidebar.text_input("API URL", value="http://localhost:8000", key="
 st.sidebar.divider()
 page = st.sidebar.radio(
     "Navigate",
-    ["Fertility Map", "pH Map", "Overview", "Explorer", "Soil Analysis", "Advanced Analysis", "Export"],
+    ["Overview", "Fertility Map", "Soil pH Map", "Soil Analysis", "Advanced Analysis"],
     index=0,
 )
 
@@ -253,7 +254,7 @@ def fertility_popup(row, indicators):
 
 
 if page == "Fertility Map":
-    st.title("Ghana Fertility Atlas")
+    st.title("Ghana fertility map")
     st.caption("Relative soil fertility from measured properties at each sampled location")
 
     props_data = api_get("/properties/phys-chem", {"page_size": 1000})
@@ -347,7 +348,7 @@ if page == "Fertility Map":
                     with k1:
                         st.markdown(
                             kpi_card(
-                                "Mapped sites",
+                                "Number of sites",
                                 len(wide),
                                 "#E4F7F1",
                                 "#BFE6D9",
@@ -380,7 +381,7 @@ if page == "Fertility Map":
                     with k4:
                         st.markdown(
                             kpi_card(
-                                "Measurements",
+                                "Data points",
                                 int(wide["sample_count"].sum()),
                                 "#E6F1FF",
                                 "#C6DFF7",
@@ -389,21 +390,19 @@ if page == "Fertility Map":
                             unsafe_allow_html=True,
                         )
 
-                    st.subheader("Country fertility map")
+                    st.subheader("Soil fertility map")
                     st.pydeck_chart(
                         pdk.Deck(
                             map_style=LIGHT_MAP_STYLE,
                             initial_view_state=pdk.ViewState(**GHANA_CENTER),
                             layers=[
-                                ghana_boundary_layer(),
-                                ghana_regions_layer(),
                                 pdk.Layer(
                                     "ScatterplotLayer",
                                     data=map_df,
                                     get_position=["longitude", "latitude"],
-                                    get_radius=9000,
-                                    radius_min_pixels=7,
-                                    radius_max_pixels=26,
+                                    get_radius=3000,
+                                    radius_min_pixels=3,
+                                    radius_max_pixels=10,
                                     get_fill_color="color",
                                     get_line_color=[255, 255, 255, 235],
                                     stroked=True,
@@ -431,33 +430,12 @@ if page == "Fertility Map":
                         "Country boundary: Natural Earth (public domain). Regions: geoBoundaries / "
                         "OpenStreetMap (CC BY-SA 2.0)."
                     )
-
-                    with st.expander("Site fertility table"):
-                        display = pd.DataFrame(
-                            {
-                                "Site": wide["label"],
-                                "Region": wide["region"],
-                                "Fertility index": wide["fertility_index"],
-                                "Indicators": wide["indicator_count"],
-                                "Samples": wide["samples"],
-                                "Latitude": wide["latitude"].round(5),
-                                "Longitude": wide["longitude"].round(5),
-                            }
-                        )
-                        for pid in selected:
-                            if pid in wide.columns:
-                                display[FERTILITY_INDICATORS[pid][0]] = wide[pid].round(2)
-                        st.dataframe(
-                            display.sort_values("Fertility index", ascending=False),
-                            use_container_width=True,
-                            hide_index=True,
-                        )
         else:
             st.info("No fertility results available for this selection.")
 
 
-if page == "pH Map":
-    st.title("Ghana Soil pH Map")
+if page == "Soil pH Map":
+    st.title("Soil pH Map")
     st.caption("Regional pH choropleth with every sampled location overlayed")
 
     ph_depth = st.slider("Sampling depth (cm)", 0, 200, (0, 30), key="ph_depth")
@@ -528,13 +506,24 @@ if page == "pH Map":
                     "Sites": count,
                 })
 
-            k1, k2, k3, k4 = st.columns(4)
+            k1, k2, k3, k4, k5 = st.columns(5)
             with k1:
                 st.markdown(
-                    kpi_card("Sites sampled", len(ph_df), "#E4F7F1", "#BFE6D9", "#16826F"),
+                    kpi_card("Number of sites", len(ph_df), "#E4F7F1", "#BFE6D9", "#16826F"),
                     unsafe_allow_html=True,
                 )
             with k2:
+                st.markdown(
+                    kpi_card(
+                        "Data points",
+                        int(ph_df["sample_count"].sum()),
+                        "#E6F1FF",
+                        "#C6DFF7",
+                        "#2B6FA8",
+                    ),
+                    unsafe_allow_html=True,
+                )
+            with k3:
                 st.markdown(
                     kpi_card(
                         "Mean pH",
@@ -545,7 +534,7 @@ if page == "pH Map":
                     ),
                     unsafe_allow_html=True,
                 )
-            with k3:
+            with k4:
                 near_neutral = int(ph_df["mean_value"].between(6.5, 7.5).sum())
                 st.markdown(
                     kpi_card(
@@ -557,7 +546,7 @@ if page == "pH Map":
                     ),
                     unsafe_allow_html=True,
                 )
-            with k4:
+            with k5:
                 covered = sum(1 for row in region_summary if row["Sites"] > 0)
                 st.markdown(
                     kpi_card("Regions covered", covered, "#E6F1FF", "#C6DFF7", "#2B6FA8"),
@@ -585,9 +574,9 @@ if page == "pH Map":
                             "ScatterplotLayer",
                             data=map_df,
                             get_position=["longitude", "latitude"],
-                            get_radius=6500,
-                            radius_min_pixels=5,
-                            radius_max_pixels=18,
+                            get_radius=3000,
+                            radius_min_pixels=3,
+                            radius_max_pixels=10,
                             get_fill_color="color",
                             get_line_color=[255, 255, 255, 240],
                             stroked=True,
@@ -624,21 +613,6 @@ if page == "pH Map":
                 hide_index=True,
             )
 
-            with st.expander("Site pH readings"):
-                site_table = pd.DataFrame({
-                    "Site": ph_df["label"],
-                    "Region": ph_df["region"],
-                    "pH": ph_df["mean_value"].round(2),
-                    "Class": ph_df["ph_class"],
-                    "Latitude": ph_df["latitude"].round(5),
-                    "Longitude": ph_df["longitude"].round(5),
-                })
-                st.dataframe(
-                    site_table.sort_values("pH"),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-
 
 # ── Overview ──────────────────────────────────────────────────────────────────
 elif page == "Overview":
@@ -663,19 +637,28 @@ elif page == "Overview":
 
     st.subheader("Site Map")
 
-    sites_data = api_get("/sites", {"page_size": PAGE_SIZE})
-    if sites_data and sites_data["items"]:
-        df = pd.DataFrame(sites_data["items"])
+    all_sites = []
+    page_number = 1
+    total_sites = 0
+    while True:
+        sites_data = api_get("/sites", {"page": page_number, "page_size": 1000})
+        if not sites_data:
+            break
+        total_sites = sites_data["total"]
+        all_sites.extend(sites_data["items"])
+        if len(all_sites) >= total_sites or not sites_data["items"]:
+            break
+        page_number += 1
+
+    if all_sites:
+        df = pd.DataFrame(all_sites)
         df = df.dropna(subset=["latitude", "longitude"])
-        df["label"] = df.apply(site_label, axis=1)
 
         st.pydeck_chart(
             pdk.Deck(
                 map_style=LIGHT_MAP_STYLE,
                 initial_view_state=pdk.ViewState(**GHANA_CENTER),
                 layers=[
-                    ghana_boundary_layer(),
-                    ghana_regions_layer(),
                     pdk.Layer(
                         "ScatterplotLayer",
                         data=df,
@@ -687,151 +670,15 @@ elif page == "Overview":
                         get_line_color=[255, 255, 255, 230],
                         stroked=True,
                         line_width_min_pixels=1,
-                        pickable=True,
-                        auto_highlight=True,
+                        pickable=False,
                     ),
                 ],
-                tooltip={"text": "{label}"},
             ),
             use_container_width=True,
         )
-        st.caption(f"Showing {len(df)} of {sites_data['total']} sites")
+        st.caption(f"Showing {len(df)} of {total_sites} sites")
     else:
         st.info("No sites to display")
-
-
-# ── Explorer ──────────────────────────────────────────────────────────────────
-elif page == "Explorer":
-    st.title("Data Explorer")
-
-    tab1, tab2, tab3, tab4 = st.tabs(["Projects", "Sites", "Plots", "Specimens"])
-
-    with tab1:
-        st.subheader("Projects")
-        search = st.text_input("Search projects", key="proj_search")
-        params = {"page_size": PAGE_SIZE}
-        if search:
-            params["search"] = search
-        data = api_get("/projects", params)
-        if data and data["items"]:
-            st.dataframe(pd.DataFrame(data["items"]), use_container_width=True, hide_index=True)
-
-            sel = st.selectbox(
-                "Select project for detail",
-                options=[(p["project_id"], p["name"]) for p in data["items"]],
-                format_func=lambda x: x[1],
-                key="proj_sel",
-            )
-            if sel:
-                detail = api_get(f"/projects/{sel[0]}")
-                if detail:
-                    st.write(f"**{detail['name']}** — {len(detail['sites'])} sites")
-                    if detail["sites"]:
-                        st.dataframe(pd.DataFrame(detail["sites"]), use_container_width=True, hide_index=True)
-        else:
-            st.info("No projects found")
-
-    with tab2:
-        st.subheader("Sites")
-        search = st.text_input("Search site codes", key="site_search")
-        project_id = st.number_input("Filter by project ID", min_value=1, step=1, key="site_proj_filter")
-        params = {"page_size": PAGE_SIZE}
-        if search:
-            params["search"] = search
-        if project_id:
-            params["project_id"] = int(project_id)
-        data = api_get("/sites", params)
-        if data and data["items"]:
-            st.dataframe(pd.DataFrame(data["items"]), use_container_width=True, hide_index=True)
-            st.caption(f"Showing {len(data['items'])} of {data['total']} sites")
-
-            site_ids = [s["site_id"] for s in data["items"]]
-            sel_id = st.selectbox("Select site for detail", options=site_ids, key="site_sel")
-            if sel_id:
-                detail = api_get(f"/sites/{sel_id}")
-                if detail:
-                    st.write(f"**Site {detail['site_code'] or detail['site_id']}** — {len(detail['plots'])} plots")
-                    if detail["plots"]:
-                        st.dataframe(pd.DataFrame(detail["plots"]), use_container_width=True, hide_index=True)
-        else:
-            st.info("No sites found")
-
-    with tab3:
-        st.subheader("Plots")
-        search = st.text_input("Search plot codes", key="plot_search")
-        site_id = st.number_input("Filter by site ID", min_value=1, step=1, key="plot_site_filter")
-        params = {"page_size": PAGE_SIZE}
-        if search:
-            params["search"] = search
-        if site_id:
-            params["site_id"] = int(site_id)
-        data = api_get("/plots", params)
-        if data and data["items"]:
-            st.dataframe(pd.DataFrame(data["items"]), use_container_width=True, hide_index=True)
-            st.caption(f"Showing {len(data['items'])} of {data['total']} plots")
-
-            plot_ids = [p["plot_id"] for p in data["items"]]
-            sel_id = st.selectbox("Select plot for detail", options=plot_ids, key="plot_sel")
-            if sel_id:
-                detail = api_get(f"/plots/{sel_id}")
-                if detail:
-                    c1, c2 = st.columns(2)
-                    c1.write(f"**Plot {detail['plot_code'] or detail['plot_id']}**")
-                    c2.write(f"**Altitude:** {detail.get('altitude', '–')} m")
-                    if detail["specimens"]:
-                        st.write(f"**{len(detail['specimens'])} specimens:**")
-                        st.dataframe(pd.DataFrame(detail["specimens"]), use_container_width=True, hide_index=True)
-                    if detail["profiles"]:
-                        st.write(f"**{len(detail['profiles'])} profiles:**")
-                        st.dataframe(pd.DataFrame(detail["profiles"]), use_container_width=True, hide_index=True)
-        else:
-            st.info("No plots found")
-
-    with tab4:
-        st.subheader("Specimens")
-        search = st.text_input("Search specimen codes", key="spec_search")
-        plot_id = st.number_input("Filter by plot ID", min_value=1, step=1, key="spec_plot_filter")
-        params = {"page_size": PAGE_SIZE}
-        if search:
-            params["search"] = search
-        if plot_id:
-            params["plot_id"] = int(plot_id)
-        data = api_get("/specimens", params)
-        if data and data["items"]:
-            st.dataframe(pd.DataFrame(data["items"]), use_container_width=True, hide_index=True)
-            st.caption(f"Showing {len(data['items'])} of {data['total']} specimens")
-
-            sel_id = st.selectbox("Select specimen", options=[s["specimen_id"] for s in data["items"]], key="spec_sel")
-            if sel_id:
-                detail = api_get(f"/specimens/{sel_id}")
-                if detail:
-                    col1, col2, col3 = st.columns(3)
-                    col1.write(f"**Code:** {detail['code']}")
-                    col2.write(f"**Depth:** {detail['upper_depth']}–{detail['lower_depth']} cm")
-                    col3.write(f"**Results:** {len(detail['phys_chem_results'])}")
-
-                    if detail["phys_chem_results"]:
-                        records = []
-                        for r in detail["phys_chem_results"]:
-                            records.append({
-                                "Property": r["observation"]["property"]["label"],
-                                "Procedure": r["observation"]["procedure"]["label"],
-                                "Unit": r["observation"]["unit"]["label"],
-                                "Value": r["value"],
-                            })
-                        st.dataframe(pd.DataFrame(records), use_container_width=True, hide_index=True)
-
-                    if detail["desc_results"]:
-                        with st.expander("Descriptive Results"):
-                            records = [{"Property": r["property"]["label"], "Term": r["thesaurus_term"]["label"]} for r in detail["desc_results"]]
-                            st.dataframe(pd.DataFrame(records), use_container_width=True, hide_index=True)
-
-                    if detail["text_results"]:
-                        with st.expander("Text Results"):
-                            records = [{"Property": r["property_label"], "Value": r["value"]} for r in detail["text_results"]]
-                            st.dataframe(pd.DataFrame(records), use_container_width=True, hide_index=True)
-        else:
-            st.info("No specimens found")
 
 
 # ── Soil Analysis ─────────────────────────────────────────────────────────────
@@ -898,9 +745,6 @@ elif page == "Soil Analysis":
                     fig = px.box(df, x="depth_bin", y="value", title=f"{selected_prop} by Depth")
                     fig.update_layout(xaxis_title="Depth (cm)", yaxis_title="Value")
                     st.plotly_chart(fig, use_container_width=True)
-
-            with st.expander("Raw data"):
-                st.dataframe(df, use_container_width=True, hide_index=True)
         else:
             st.info("No results for this selection")
 
@@ -1049,9 +893,6 @@ elif page == "Advanced Analysis":
                     xaxis_tickangle=-45,
                 )
                 st.plotly_chart(fig2, use_container_width=True)
-
-                with st.expander("Raw comparison data"):
-                    st.dataframe(comparison_df, use_container_width=True)
             else:
                 st.info("No data available for selected properties")
         else:
@@ -1254,119 +1095,5 @@ elif page == "Advanced Analysis":
                 )
                 fig.update_layout(xaxis_tickangle=-45)
                 st.plotly_chart(fig, use_container_width=True)
-
-            with st.expander("Raw data"):
-                st.dataframe(df, use_container_width=True, hide_index=True)
         else:
             st.info("No descriptive results available for this classification")
-
-
-# ── Export ────────────────────────────────────────────────────────────────────
-elif page == "Export":
-    st.title("Data Export")
-
-    st.subheader("Sites CSV")
-    st.write("Download all sites with coordinates and project information.")
-    if st.button("Download Sites CSV", key="dl_sites"):
-        r = httpx.get(f"{API_BASE}/exports/sites", timeout=60)
-        if r.status_code == 200:
-            st.download_button(
-                label="Save sites.csv",
-                data=r.text,
-                file_name="ghasis_sites.csv",
-                mime="text/csv",
-            )
-        else:
-            st.error(f"Export failed: {r.status_code}")
-
-    st.divider()
-
-    st.subheader("Sites GeoJSON")
-    st.write("Download all sites as GeoJSON for GIS tools.")
-    if st.button("Download GeoJSON", key="dl_geojson"):
-        r = httpx.get(f"{API_BASE}/exports/geojson", timeout=60)
-        if r.status_code == 200:
-            st.download_button(
-                label="Save sites.geojson",
-                data=r.text,
-                file_name="ghasis_sites.geojson",
-                mime="application/geo+json",
-            )
-        else:
-            st.error(f"Export failed: {r.status_code}")
-
-    st.divider()
-
-    st.subheader("Plots CSV")
-    st.write("Download plots with coordinates, altitude, and specimen counts.")
-
-    proj_id = st.number_input("Filter by project ID (optional)", min_value=1, step=1, key="exp_plots_proj")
-
-    if st.button("Download Plots CSV", key="dl_plots"):
-        params = {}
-        if proj_id:
-            params["project_id"] = int(proj_id)
-        r = httpx.get(f"{API_BASE}/exports/plots", params=params, timeout=60)
-        if r.status_code == 200:
-            st.download_button(
-                label="Save plots.csv",
-                data=r.text,
-                file_name="ghasis_plots.csv",
-                mime="text/csv",
-            )
-        else:
-            st.error(f"Export failed: {r.status_code}")
-
-    st.divider()
-
-    st.subheader("Specimens CSV")
-    st.write("Download specimens with depth ranges and plot/site context.")
-
-    site_id = st.number_input("Filter by site ID (optional)", min_value=1, step=1, key="exp_spec_site")
-
-    if st.button("Download Specimens CSV", key="dl_specimens"):
-        params = {}
-        if site_id:
-            params["site_id"] = int(site_id)
-        r = httpx.get(f"{API_BASE}/exports/specimens", params=params, timeout=60)
-        if r.status_code == 200:
-            st.download_button(
-                label="Save specimens.csv",
-                data=r.text,
-                file_name="ghasis_specimens.csv",
-                mime="text/csv",
-            )
-        else:
-            st.error(f"Export failed: {r.status_code}")
-
-    st.divider()
-
-    st.subheader("Results CSV")
-    st.write("Download phys-chem results with full context.")
-
-    props_data = api_get("/properties/phys-chem", {"page_size": PAGE_SIZE})
-    properties = props_data["items"] if props_data else []
-    prop_map = {p["label"]: p["property_phys_chem_id"] for p in properties}
-
-    col1, col2 = st.columns(2)
-    with col1:
-        sel_prop = st.selectbox("Filter by property (optional)", options=["(all)"] + sorted(prop_map.keys()), key="exp_prop")
-    with col2:
-        proj_id = st.number_input("Filter by project ID (optional)", min_value=1, step=1, key="exp_proj")
-
-    if st.button("Download Results CSV", key="dl_results"):
-        params = {}
-        if sel_prop != "(all)":
-            params["property_id"] = prop_map[sel_prop]
-        if proj_id:
-            params["project_id"] = int(proj_id)
-        r = httpx.get(f"{API_BASE}/exports/results", params=params, timeout=120)
-        if r.status_code == 200:
-            st.download_button(
-                label="Save results.csv",
-                data=r.text,
-                file_name="ghasis_results.csv",
-                mime="text/csv",
-            )
-        else:
-            st.error(f"Export failed: {r.status_code}")
